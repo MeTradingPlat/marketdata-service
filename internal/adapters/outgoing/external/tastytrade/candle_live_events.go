@@ -14,6 +14,9 @@ func (p *CandlePool) handleLiveEvent(symbol string, ev rawCandleEvent) {
 }
 
 func (p *CandlePool) handleLiveEventAt(symbol string, ev rawCandleEvent, now time.Time) {
+	if ev.isRemove() {
+		return
+	}
 	if ev.Timestamp.After(now.Add(futureEventSkew)) {
 		p.futureLiveDiscards.record(symbol, now, "discarded live candle event with future timestamp")
 		return

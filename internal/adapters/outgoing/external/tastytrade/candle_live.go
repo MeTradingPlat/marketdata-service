@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/MeTradingPlat/marketdata-service/internal/core/domain"
-	"github.com/rs/zerolog/log"
 )
 
 // SubscribeLive es la unica suscripcion M1 de un simbolo: se abre con
@@ -73,9 +72,8 @@ func (p *CandlePool) subscribeLiveInternal(ctx context.Context, symbol string, f
 		ch.release(candleKey(symbol, domain.M1))
 		return fmt.Errorf("subscribing live M1 for %s: %w", symbol, err)
 	}
+	p.historyLimiter.recordChanges(1)
 	p.noteSubscribed(symbol, time.Now())
-	if err := ch.channel.subscribeLiveDayVolume(symbol); err != nil {
-		log.Warn().Err(err).Str("symbol", symbol).Msg("failed to subscribe live day volume (Trade/TradeETH), falling back to batch fetch")
-	}
+	p.subscribeLiveDayVolumeAndRecord(ch.channel, symbol)
 	return nil
 }

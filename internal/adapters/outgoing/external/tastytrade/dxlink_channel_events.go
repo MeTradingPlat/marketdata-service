@@ -1,44 +1,36 @@
 package tastytrade
 
 func (c *dxLinkChannel) handleData(data []interface{}) {
-	i := 0
-	for i < len(data) {
+	for i := 0; i+1 < len(data); i += 2 {
 		typeName, ok := data[i].(string)
 		if !ok {
-			i++
+			i--
 			continue
 		}
-		if i+1 >= len(data) {
-			i++
-			continue
+		if batch, ok := data[i+1].([]interface{}); ok {
+			c.dispatchDataBatch(typeName, batch)
 		}
-		switch typeName {
-		case "Candle":
-			if batch, ok := data[i+1].([]interface{}); ok {
-				for _, ev := range parseCandleBatch(batch) {
-					c.dispatchCandle(ev)
-				}
-			}
-		case "Profile":
-			if batch, ok := data[i+1].([]interface{}); ok {
-				for _, ev := range parseProfileBatch(batch) {
-					c.dispatchProfile(ev)
-				}
-			}
-		case "Trade":
-			if batch, ok := data[i+1].([]interface{}); ok {
-				for _, ev := range parseTradeBatch(batch) {
-					c.dispatchTrade(ev)
-				}
-			}
-		case "TradeETH":
-			if batch, ok := data[i+1].([]interface{}); ok {
-				for _, ev := range parseTradeETHBatch(batch) {
-					c.dispatchTradeETH(ev)
-				}
-			}
-		}
-		i += 2
+	}
+}
+
+func (c *dxLinkChannel) dispatchDataBatch(typeName string, batch []interface{}) {
+	switch typeName {
+	case "Candle":
+		dispatchEvents(batch, func(b []interface{}) []rawCandleEvent {
+			return parseCandleBatchWithFields(b, c.effectiveCandleFields())
+		}, c.dispatchCandle)
+	case "Profile":
+		dispatchEvents(batch, parseProfileBatch, c.dispatchProfile)
+	case "Trade":
+		dispatchEvents(batch, parseTradeBatch, c.dispatchTrade)
+	case "TradeETH":
+		dispatchEvents(batch, parseTradeETHBatch, c.dispatchTradeETH)
+	}
+}
+
+func dispatchEvents[T any](batch []interface{}, parse func([]interface{}) []T, dispatch func(T)) {
+	for _, ev := range parse(batch) {
+		dispatch(ev)
 	}
 }
 
@@ -79,11 +71,12 @@ func (c *dxLinkChannel) setOnTrade(fn func(rawTradeEvent)) {
 }
 
 func (c *dxLinkChannel) dispatchTrade(ev rawTradeEvent) {
-	c.mu.RLock()
-	fn := c.onTrade
-	c.mu.RUnlock()
+	fn, listeners := c.snapshotTradeListeners()
 	if fn != nil {
 		fn(ev)
+	}
+	for _, l := range listeners {
+		l(ev)
 	}
 }
 

@@ -82,7 +82,10 @@ func TestBackfill(t *testing.T) {
 // encima de NVDA/TSLL/GPRO por este mismo hueco).
 func TestBackfill_M1FeedsSnapshotTracker(t *testing.T) {
 	today := todayAtNoonET(t)
-	gw := &fakeGateway{probeResult: []domain.Candle{{Symbol: "AAPL", Timeframe: domain.M1, Timestamp: today, Close: 5, Volume: 1234}}}
+	gw := &fakeGateway{probeResult: []domain.Candle{
+		{Symbol: "AAPL", Timeframe: domain.M1, Timestamp: today, Close: 5, Volume: 1234},
+		{Symbol: "AAPL", Timeframe: domain.M1, Timestamp: today.Add(time.Minute), Close: 5},
+	}}
 	repo := &fakeRepo{}
 	tracker := intraday.NewSnapshotTracker()
 	svc := ingestion.NewIngestCandlesService(gw, repo, livecandles.NewBroadcaster[domain.Candle](), livecandles.NewBroadcaster[domain.IntradaySnapshot](), tracker, livecandles.NewDefaultRecentCache(), nil)

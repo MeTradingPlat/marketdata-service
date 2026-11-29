@@ -36,12 +36,14 @@ func newBatchHistoryCollector(tf domain.Timeframe) *batchHistoryCollector {
 func (h *batchHistoryCollector) onCandle(symbol string, ev rawCandleEvent) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	byTs, ok := h.data[symbol]
-	if !ok {
-		byTs = make(map[int64]domain.Candle)
-		h.data[symbol] = byTs
+	if !ev.isRemove() {
+		byTs, ok := h.data[symbol]
+		if !ok {
+			byTs = make(map[int64]domain.Candle)
+			h.data[symbol] = byTs
+		}
+		byTs[ev.Timestamp.UnixMilli()] = mergeCandle(byTs[ev.Timestamp.UnixMilli()], ev, symbol, h.tf)
 	}
-	byTs[ev.Timestamp.UnixMilli()] = mergeCandle(byTs[ev.Timestamp.UnixMilli()], ev, symbol, h.tf)
 	if ev.snapshotDone() {
 		h.signaled[symbol] = true
 		if ev.EventFlags&eventFlagSnapshotSnip != 0 {

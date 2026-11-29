@@ -73,9 +73,7 @@ func (a *channelAllocator) allocateExcluding(ctx context.Context, exclude *poole
 		return a.fallbackToQuarantinedOnFactoryError(ctx, exclude, err, keys...)
 	}
 	pc := newPooledConnection(conn)
-	if a.onReconnect != nil {
-		conn.OnReconnect(func(rctx context.Context, _ *DxLinkConn) { a.onReconnect(rctx, pc) })
-	}
+	a.attachConnectionHooks(conn, pc)
 	a.mu.Lock()
 	a.connections = append(a.connections, pc)
 	a.mu.Unlock()

@@ -44,6 +44,12 @@ func (p *CandlePool) FetchProfileShares(ctx context.Context, symbols []string) m
 }
 
 func (p *CandlePool) fetchProfileChunk(ctx context.Context, symbols []string) map[string]int64 {
+	res, err := p.historyLimiter.acquireChanges(ctx, 2*len(symbols))
+	if err != nil {
+		return map[string]int64{}
+	}
+	defer res.release()
+
 	ch, err := p.allocator.allocate(ctx)
 	if err != nil {
 		log.Error().Err(err).Int("symbols", len(symbols)).Msg("dxlink profile fetch: failed to allocate channel")
@@ -59,7 +65,10 @@ func (p *CandlePool) fetchProfileChunk(ctx context.Context, symbols []string) ma
 		log.Error().Err(err).Int("symbols", len(symbols)).Msg("dxlink profile fetch: failed to subscribe")
 		return map[string]int64{}
 	}
+	res.commitAdds(len(symbols))
 	_ = waitForData(ctx, func() bool { return collector.settled(len(symbols), profileQuietPeriod) }, profileMaxWait)
-	_ = ch.channel.unsubscribeProfile(symbols)
+	if err := ch.channel.unsubscribeProfile(symbols); err == nil {
+		res.commitAdds(len(symbols))
+	}
 	return collector.result()
 }

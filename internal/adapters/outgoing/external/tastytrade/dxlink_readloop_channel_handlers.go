@@ -21,6 +21,7 @@ func (c *DxLinkConn) handleChannelOpenedMessage(env inboundEnvelope) {
 
 func (c *DxLinkConn) handleFeedConfigMessage(env inboundEnvelope) {
 	if ch := c.channel(env.Channel); ch != nil {
+		ch.applyFeedConfig(env.EventFields)
 		ch.handleConfigured()
 		return
 	}

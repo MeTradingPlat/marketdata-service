@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"sync"
 	"time"
 
 	"github.com/MeTradingPlat/marketdata-service/internal/core/domain"
@@ -12,8 +11,6 @@ import (
 )
 
 const dayBoundaryCheckInterval = 15 * time.Second
-
-var dayVolumeFetchMu sync.Mutex
 
 type boundaryKey struct {
 	day  string
@@ -67,10 +64,14 @@ func captureDayBoundary(ctx context.Context, gateway out.DayVolumeGateway, repo 
 		log.Error().Err(err).Msg("day volume boundary: failed to list tracked symbols")
 		return
 	}
-	dayVolumeFetchMu.Lock()
-	start := time.Now()
-	volumes := gateway.FetchDayVolumes(out.WithFastFetch(ctx), syms)
-	dayVolumeFetchMu.Unlock()
+	var volumes map[string]int64
+	var start time.Time
+	if !dayVolumeGateInstance.runPriority(ctx, func(fetchCtx context.Context) {
+		start = time.Now()
+		volumes = gateway.FetchDayVolumes(out.WithFastFetch(fetchCtx), syms)
+	}) {
+		return
+	}
 
 	if isBoundaryCaptureTooLate(kind, time.Now()) {
 		log.Warn().Int("kind", int(kind)).Dur("elapsed", time.Since(start)).

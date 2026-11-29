@@ -2,7 +2,7 @@ package tastytrade
 
 import "time"
 
-func (l *historySubLimiter) recordRemoves(count int) {
+func (l *historySubLimiter) recordChanges(count int) {
 	if l == nil || count <= 0 {
 		return
 	}
@@ -11,6 +11,10 @@ func (l *historySubLimiter) recordRemoves(count int) {
 	l.pruneLocked(now)
 	l.recordLocked(now, count)
 	l.mu.Unlock()
+}
+
+func (l *historySubLimiter) recordRemoves(count int) {
+	l.recordChanges(count)
 }
 
 func (l *historySubLimiter) pruneLocked(now time.Time) {

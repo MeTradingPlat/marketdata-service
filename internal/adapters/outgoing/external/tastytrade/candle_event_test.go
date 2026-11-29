@@ -9,7 +9,7 @@ func TestParseCandleBatch_NonFiniteStringsDoNotSplitRecord(t *testing.T) {
 		"NaN", "NaN", "NaN", float64(eventFlagSnapshotEnd),
 	}
 
-	events := parseCandleBatch(data)
+	events := parseCandleBatchLayout(data, newCandleFieldLayout(candleEventFields))
 	if len(events) != 1 {
 		t.Fatalf("got %d events, want 1: %+v", len(events), events)
 	}
@@ -35,7 +35,7 @@ func TestParseCandleBatch_MultipleSymbolsWithNonFiniteAndShortRecord(t *testing.
 		"MSFT{=1m}", float64(1700000060000), float64(200), float64(201), float64(199), float64(200.5),
 	}
 
-	events := parseCandleBatch(data)
+	events := parseCandleBatchLayout(data, newCandleFieldLayout(candleEventFields))
 	if len(events) != 2 {
 		t.Fatalf("got %d events, want 2", len(events))
 	}

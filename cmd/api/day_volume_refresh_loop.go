@@ -68,14 +68,18 @@ func refreshDayVolumes(ctx context.Context, gateway out.DayVolumeGateway, repo o
 	}
 
 	start := time.Now()
-	dayVolumeFetchMu.Lock()
-	volumes := gateway.FetchDayVolumes(ctx, syms)
-	dayVolumeFetchMu.Unlock()
+	var volumes map[string]int64
+	ran, interrupted := dayVolumeGateInstance.runRefresh(ctx, func(fetchCtx context.Context) {
+		volumes = gateway.FetchDayVolumes(fetchCtx, syms)
+	})
+	if !ran {
+		return
+	}
 	tracker.Update(day, volumes)
 	if err := repo.SaveBatch(ctx, day, volumes); err != nil {
 		log.Error().Err(err).Msg("day volume refresh: failed to save to db")
 	}
-	log.Info().Int("requested", len(syms)).Int("resolved", len(volumes)).Dur("elapsed", time.Since(start)).
+	log.Info().Int("requested", len(syms)).Int("resolved", len(volumes)).Bool("interrupted", interrupted).Dur("elapsed", time.Since(start)).
 		Msg("day volume refresh finished")
 }
 

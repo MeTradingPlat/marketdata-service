@@ -40,8 +40,10 @@ func newHistoryCollector(symbol string, tf domain.Timeframe) *historyCollector {
 func (h *historyCollector) onCandle(ev rawCandleEvent) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	key := ev.Timestamp.UnixMilli()
-	h.data[key] = mergeCandle(h.data[key], ev, h.symbol, h.tf)
+	if !ev.isRemove() {
+		key := ev.Timestamp.UnixMilli()
+		h.data[key] = mergeCandle(h.data[key], ev, h.symbol, h.tf)
+	}
 	h.lastUpdate = time.Now()
 
 	if !h.sawSnapshotDone && ev.snapshotDone() {

@@ -92,6 +92,7 @@ type CandlePool struct {
 	// cada simbolo.
 	liveDayVolumeMu sync.RWMutex
 	liveDayVolume   map[string]liveDayVolumeEntry
+	liveTrades      liveTradeRegistry
 
 	activityMu        sync.Mutex
 	lastEventAt       map[string]time.Time
@@ -109,6 +110,7 @@ type CandlePool struct {
 	reviveRunning  atomic.Bool
 	movingSymbols  sync.Map
 	historyLimiter *historySubLimiter
+	rateReject     rateRejectTracker
 }
 
 func NewCandlePool(connFactory func(ctx context.Context) (*DxLinkConn, error), maxConnections int) *CandlePool {
@@ -135,6 +137,8 @@ func NewCandlePoolWithChannels(connFactory func(ctx context.Context) (*DxLinkCon
 		historyLimiter:    newHistorySubLimiter(defaultHistorySubChangesPerMinute),
 	}
 	p.allocator = newChannelAllocator(connFactory, p.wireChannel, p.handleConnectionReconnect, maxConnections)
+	p.allocator.onRateReject = p.handleChannelRateReject
+	p.allocator.onSizeReject = p.handleChannelSizeReject
 	p.allocator.setMaxChannelsPerConn(maxChannelsPerConn)
 	log.Info().Int("max_connections", p.allocator.maxConnections).Int("max_channels_per_conn", p.allocator.maxChannelsPerConn).Msg("candle pool limits")
 	return p

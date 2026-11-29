@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/MeTradingPlat/marketdata-service/internal/core/domain"
-	"github.com/rs/zerolog/log"
 )
 
 func (p *CandlePool) swapLiveSymbolChannel(ctx context.Context, symbol string, oldCh *pooledChannel, from time.Time, epoch uint64, now time.Time) (*pooledChannel, error) {
@@ -26,9 +25,8 @@ func (p *CandlePool) swapLiveSymbolChannel(ctx context.Context, symbol string, o
 		newCh.release(key)
 		return nil, err
 	}
-	if err := newCh.channel.subscribeLiveDayVolume(symbol); err != nil {
-		log.Warn().Err(err).Str("symbol", symbol).Msg("failed to subscribe live day volume (Trade/TradeETH), falling back to batch fetch")
-	}
+	p.historyLimiter.recordChanges(1)
+	p.subscribeLiveDayVolumeAndRecord(newCh.channel, symbol)
 	p.noteSubscribed(symbol, now)
 	return newCh, nil
 }
@@ -42,8 +40,13 @@ func (p *CandlePool) isLiveEpochActive(epoch uint64) bool {
 func (p *CandlePool) unsubscribeOtherLiveChannels(symbol, key string, keep *pooledChannel) {
 	for _, ch := range p.allocator.allChannels() {
 		if ch != keep && channelHasKey(ch, key) {
-			_ = ch.channel.unsubscribe(symbol, domain.M1)
-			_ = ch.channel.unsubscribeLiveDayVolume(symbol)
+			if err := ch.channel.unsubscribe(symbol, domain.M1); err == nil {
+				p.historyLimiter.recordChanges(2)
+			}
+			if err := ch.channel.unsubscribeLiveDayVolume(symbol); err == nil {
+				p.historyLimiter.recordChanges(2)
+			}
+			p.liveTrades.forget(symbol, ch.channel)
 			ch.release(key)
 		}
 	}

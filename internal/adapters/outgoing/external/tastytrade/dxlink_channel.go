@@ -16,7 +16,7 @@ var (
 	errChannelOpenTimeout = errors.New("dxlink channel open timed out")
 )
 
-// eventFlags al final (indice 9, ver candle_event.go): pedido nuevo,
+// eventFlags al final (posicion segun FEED_CONFIG, ver candle_event.go): pedido nuevo,
 // defensivo -- dxFeed documenta Candle como IndexedEvent con esta propiedad
 // (SNAPSHOT_END/SNAPSHOT_SNIP/TX_PENDING, ver kb.dxfeed.com IndexedEvent),
 // que le diria a historyCollector con certeza cuando una rafaga historica
@@ -30,7 +30,7 @@ var (
 // dxFeed (ver el comentario de profileEventFields, mismo problema con
 // Profile) -- si eventFlags tampoco llega poblado aca, el codigo cae de
 // vuelta al timeout de siempre sin romper nada; se sabra por el log.
-var candleEventFields = []string{"eventSymbol", "time", "open", "high", "low", "close", "volume", "VWAP", "impVolatility", "eventFlags"}
+var candleEventFields = []string{"eventSymbol", "time", "open", "high", "low", "close", "volume", "vwap", "impVolatility", "eventFlags"}
 
 // profileEventFields: el feed retail de TastyTrade solo entrega estos 5
 // campos del evento Profile de forma confiable -- confirmado empiricamente
@@ -49,11 +49,15 @@ type dxLinkChannel struct {
 	readyOnce sync.Once
 	ready     chan struct{}
 
-	mu         sync.RWMutex
-	onCandle   func(rawCandleEvent)
-	onProfile  func(rawProfileEvent)
-	onTrade    func(rawTradeEvent)
-	onTradeETH func(rawTradeETHEvent)
+	mu               sync.RWMutex
+	tradeMu          sync.Mutex
+	candleFields     []string
+	onCandle         func(rawCandleEvent)
+	onProfile        func(rawProfileEvent)
+	onTrade          func(rawTradeEvent)
+	onTradeETH       func(rawTradeETHEvent)
+	tradeListenerSeq uint64
+	tradeListeners   map[uint64]func(rawTradeEvent)
 }
 
 func newDxLinkChannel(id int, client *DxLinkConn) *dxLinkChannel {

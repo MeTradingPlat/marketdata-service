@@ -59,7 +59,9 @@ type DxLinkConn struct {
 	// un Read() bloqueado en el reviente con error, de forma garantizada.
 	lastMessageAtUnixNano atomic.Int64
 
-	onReconnect func(ctx context.Context, c *DxLinkConn)
+	onReconnect  func(ctx context.Context, c *DxLinkConn)
+	onRateReject func(channelID int)
+	onSizeReject func(channelID int)
 
 	// sessionSaturated: el servidor rechazo el AUTH por exceder el limite de
 	// sesiones del usuario -- sesiones de conexiones previas (contenedores
@@ -144,6 +146,10 @@ func (c *DxLinkConn) openChannelCount() int {
 
 func (c *DxLinkConn) OnReconnect(fn func(ctx context.Context, c *DxLinkConn)) {
 	c.onReconnect = fn
+}
+
+func (c *DxLinkConn) OnRateReject(fn func(channelID int)) {
+	c.onRateReject = fn
 }
 
 // OnSessionReset registra el hook que limpia las sesiones huerfanas de

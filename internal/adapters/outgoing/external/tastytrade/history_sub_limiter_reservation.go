@@ -8,7 +8,11 @@ type historySubReservation struct {
 }
 
 func (l *historySubLimiter) acquire(ctx context.Context, symbols int) (*historySubReservation, error) {
-	if l == nil || symbols <= 0 {
+	return l.acquireChanges(ctx, 3*symbols)
+}
+
+func (l *historySubLimiter) acquireChanges(ctx context.Context, changes int) (*historySubReservation, error) {
+	if l == nil || changes <= 0 {
 		return nil, nil
 	}
 	for {
@@ -16,7 +20,7 @@ func (l *historySubLimiter) acquire(ctx context.Context, symbols int) (*historyS
 			return nil, err
 		}
 		l.mu.Lock()
-		if res, ok := l.tryAcquireLocked(l.now(), symbols); ok {
+		if res, ok := l.tryAcquireLocked(l.now(), changes); ok {
 			l.mu.Unlock()
 			return res, nil
 		}

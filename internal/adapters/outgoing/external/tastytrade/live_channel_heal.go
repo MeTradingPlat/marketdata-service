@@ -81,6 +81,7 @@ func (p *CandlePool) HealMuteChannels(ctx context.Context, now time.Time, limit 
 func (p *CandlePool) recycleChannel(ch *pooledChannel) bool {
 	for _, sym := range ch.liveSymbols() {
 		ch.release(candleKey(sym, domain.M1))
+		p.liveTrades.forget(sym, ch.channel)
 	}
 	return p.allocator.removeChannel(ch)
 }

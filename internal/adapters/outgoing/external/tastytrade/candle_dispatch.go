@@ -16,8 +16,18 @@ type dispatchEntry struct {
 
 func (p *CandlePool) wireChannel(ch *dxLinkChannel) {
 	ch.setOnCandle(p.routeEvent)
-	ch.setOnTrade(p.handleLiveTradeVolume)
+	ch.setOnTrade(func(ev rawTradeEvent) {
+		p.handleWiredTradeVolume(ch, ev)
+	})
 	ch.setOnTradeETH(p.handleLiveTradeETHVolume)
+}
+
+func (p *CandlePool) handleWiredTradeVolume(ch *dxLinkChannel, ev rawTradeEvent) {
+	if ev.DayVolume == nil || !p.liveTrades.isChannel(ev.Symbol, ch) {
+		return
+	}
+	p.handleLiveTradeVolume(ev)
+	p.liveTrades.markReceived(ev.Symbol, ch)
 }
 
 func (p *CandlePool) routeEvent(ev rawCandleEvent) {

@@ -37,7 +37,9 @@ func (p *CandlePool) StopAllLive(ctx context.Context) {
 		pc.mu.Unlock()
 		for _, ch := range channels {
 			for _, symbol := range ch.liveSymbols() {
-				_ = ch.channel.unsubscribe(symbol, domain.M1)
+				if err := ch.channel.unsubscribe(symbol, domain.M1); err == nil {
+					p.historyLimiter.recordChanges(2)
+				}
 				ch.release(candleKey(symbol, domain.M1))
 				stopped = append(stopped, symbol)
 			}
@@ -70,6 +72,7 @@ func (p *CandlePool) StopAllLive(ctx context.Context) {
 	p.currentMu.Unlock()
 
 	p.resetActivityMaps()
+	p.liveTrades.reset()
 
 	log.Info().Int("symbols", len(stopped)).Msg("stopped all live M1 subscriptions for the maintenance window")
 }
@@ -118,6 +121,7 @@ func (p *CandlePool) CloseAllConnections() {
 	p.currentMu.Unlock()
 
 	p.clearResume()
+	p.liveTrades.reset()
 
 	log.Info().Int("connections", len(conns)).Int("goroutines", runtime.NumGoroutine()).
 		Dur("connectionsClosedIn", closedIn).Dur("total", time.Since(start)).

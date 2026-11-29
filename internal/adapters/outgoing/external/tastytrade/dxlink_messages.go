@@ -1,5 +1,7 @@
 package tastytrade
 
+import "encoding/json"
+
 type setupMessage struct {
 	Type                   string `json:"type"`
 	Channel                int    `json:"channel"`
@@ -53,11 +55,12 @@ type feedSubscriptionMessage struct {
 }
 
 type inboundEnvelope struct {
-	Type    string        `json:"type"`
-	Channel int           `json:"channel"`
-	Service string        `json:"service"`
-	State   string        `json:"state"`
-	Error   string        `json:"error"`
-	Message string        `json:"message"`
-	Data    []interface{} `json:"data"`
+	Type        string          `json:"type"`
+	Channel     int             `json:"channel"`
+	Service     string          `json:"service"`
+	State       string          `json:"state"`
+	Error       string          `json:"error"`
+	Message     string          `json:"message"`
+	Data        []interface{}   `json:"data"`
+	EventFields json.RawMessage `json:"eventFields"`
 }

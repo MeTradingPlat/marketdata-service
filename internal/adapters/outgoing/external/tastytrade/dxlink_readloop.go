@@ -105,6 +105,7 @@ func (c *DxLinkConn) handleError(ctx context.Context, env inboundEnvelope) {
 	switch env.Error {
 	case "BAD_ACTION":
 		log.Warn().Int64("connID", c.id).Int("channel", env.Channel).Str("message", env.Message).Msg("dxlink BAD_ACTION")
+		c.dispatchBadActionReject(env.Channel, env.Message)
 	case "UNAUTHORIZED":
 		// El servidor puede invalidar la sesion sin cerrar el socket -- sin
 		// forzar authenticated=false aca, checkConnectionHealth nunca lo

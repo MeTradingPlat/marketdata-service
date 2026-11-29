@@ -102,6 +102,9 @@ func TestFetchDayVolumes_UsesTheLiveValueWithoutDialingWhenEveryoneHasOne(t *tes
 	}
 	pool := NewCandlePool(connFactory, defaultMaxConnections)
 	spyVolume := 100.0
+	ch := newDxLinkChannel(1, nil)
+	pool.liveTrades.register("SPY", ch)
+	pool.liveTrades.markReceived("SPY", ch)
 	pool.handleLiveTradeVolume(rawTradeEvent{Symbol: "SPY", DayVolume: &spyVolume})
 
 	got := pool.FetchDayVolumes(context.Background(), []string{"SPY"})
@@ -126,6 +129,9 @@ func TestFetchDayVolumes_OnlyBatchFetchesSymbolsMissingALiveValue(t *testing.T) 
 	}
 	pool := NewCandlePool(connFactory, defaultMaxConnections)
 	spyVolume := 5_468_232.0
+	ch := newDxLinkChannel(1, nil)
+	pool.liveTrades.register("SPY", ch)
+	pool.liveTrades.markReceived("SPY", ch)
 	pool.handleLiveTradeVolume(rawTradeEvent{Symbol: "SPY", DayVolume: &spyVolume})
 
 	got := pool.FetchDayVolumes(context.Background(), []string{"SPY", "AAPL"})

@@ -110,6 +110,17 @@ func (p *pooledConnection) removeChannel(ch *pooledChannel) bool {
 	return false
 }
 
+func (p *pooledConnection) channelByID(id int) *pooledChannel {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, ch := range p.channels {
+		if ch.channel != nil && ch.channel.id == id {
+			return ch
+		}
+	}
+	return nil
+}
+
 func (p *pooledConnection) takeRetiredSymbols() []string {
 	p.mu.Lock()
 	var kept, retired []*pooledChannel

@@ -5,9 +5,8 @@ import (
 	"time"
 )
 
-func (l *historySubLimiter) tryAcquireLocked(now time.Time, symbols int) (*historySubReservation, bool) {
+func (l *historySubLimiter) tryAcquireLocked(now time.Time, need int) (*historySubReservation, bool) {
 	l.pruneLocked(now)
-	need := 3 * symbols
 	if (l.used != 0 || l.reserved != 0) && l.used+l.reserved+need > l.quota {
 		return nil, false
 	}

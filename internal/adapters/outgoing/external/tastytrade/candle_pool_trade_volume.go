@@ -42,15 +42,7 @@ var tradePasses = []tradePass{
 // que todavia no tienen valor en vivo (recien suscritos, o sin ningun
 // trade todavia en la sesion).
 func (p *CandlePool) FetchDayVolumes(ctx context.Context, symbols []string) map[string]int64 {
-	result := make(map[string]int64)
-	pending := make([]string, 0, len(symbols))
-	for _, symbol := range symbols {
-		if entry, ok := p.LiveDayVolume(symbol); ok && entry.Regular != nil {
-			result[symbol] = int64(*entry.Regular)
-			continue
-		}
-		pending = append(pending, symbol)
-	}
+	result, pending := p.collectCachedDayVolumes(symbols)
 	passes := tradePasses
 	if out.IsFastFetch(ctx) {
 		passes = passes[:1]
@@ -65,6 +57,19 @@ func (p *CandlePool) FetchDayVolumes(ctx context.Context, symbols []string) map[
 		pending = unresolvedSymbols(pending, result)
 	}
 	return result
+}
+
+func (p *CandlePool) collectCachedDayVolumes(symbols []string) (map[string]int64, []string) {
+	result := make(map[string]int64)
+	pending := make([]string, 0, len(symbols))
+	for _, symbol := range symbols {
+		if entry, ok := p.LiveDayVolume(symbol); ok && entry.Regular != nil && p.liveTrades.hasReceived(symbol) {
+			result[symbol] = int64(*entry.Regular)
+			continue
+		}
+		pending = append(pending, symbol)
+	}
+	return result, pending
 }
 
 func unresolvedSymbols(symbols []string, resolved map[string]int64) []string {
@@ -101,6 +106,12 @@ func (p *CandlePool) fetchTradeBatches(ctx context.Context, symbols []string, pa
 }
 
 func (p *CandlePool) fetchTradeChunk(ctx context.Context, symbols []string, pass tradePass) map[string]int64 {
+	res, ok := p.acquireVolumeQuota(ctx, len(symbols))
+	if !ok {
+		return map[string]int64{}
+	}
+	defer res.release()
+
 	ch, err := p.allocator.allocate(ctx)
 	if err != nil {
 		log.Error().Err(err).Int("symbols", len(symbols)).Msg("dxlink day volume fetch: failed to allocate channel")
@@ -108,15 +119,15 @@ func (p *CandlePool) fetchTradeChunk(ctx context.Context, symbols []string, pass
 	}
 
 	collector := newTradeCollector()
-	prev := ch.channel.onTrade
-	ch.channel.setOnTrade(collector.onTrade)
-	defer ch.channel.setOnTrade(prev)
+	removeListener := ch.channel.addTradeListener(batchTradeListener(symbols, collector.onTrade))
+	defer removeListener()
 
 	if err := ch.channel.subscribeTrade(symbols); err != nil {
 		log.Error().Err(err).Int("symbols", len(symbols)).Msg("dxlink day volume fetch: failed to subscribe")
 		return map[string]int64{}
 	}
+	p.commitOrRecordSubChanges(res, len(symbols))
 	_ = waitForData(ctx, func() bool { return collector.settled(len(symbols), pass.quiet) }, pass.maxWait)
-	_ = ch.channel.unsubscribeTrade(symbols)
+	p.unsubscribeTradeChunk(ch, symbols, res)
 	return collector.result()
 }

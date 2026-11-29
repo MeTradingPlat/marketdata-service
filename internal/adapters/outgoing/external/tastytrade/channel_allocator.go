@@ -26,6 +26,8 @@ type channelAllocator struct {
 	connFactory    func(ctx context.Context) (*DxLinkConn, error)
 	onNewChannel   func(*dxLinkChannel)
 	onReconnect    func(ctx context.Context, pc *pooledConnection)
+	onRateReject   func(pc *pooledConnection, channelID int)
+	onSizeReject   func(pc *pooledConnection, channelID int)
 	maxConnections int
 
 	maxChannelsPerConn int

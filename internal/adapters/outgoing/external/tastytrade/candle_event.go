@@ -15,6 +15,7 @@ import (
 // procesar como definitivo aunque venga con snapshotEnd/snapshotSnip.
 const (
 	eventFlagTxPending    = 1 << 0
+	eventFlagRemoveEvent  = 1 << 1
 	eventFlagSnapshotEnd  = 1 << 3
 	eventFlagSnapshotSnip = 1 << 4
 )
@@ -32,6 +33,10 @@ type rawCandleEvent struct {
 	ObservedAt time.Time
 }
 
+func (e rawCandleEvent) isRemove() bool {
+	return e.EventFlags&eventFlagRemoveEvent != 0
+}
+
 // snapshotDone es verdadero solo cuando el servidor marco el final real de
 // la rafaga (SNAPSHOT_END o SNAPSHOT_SNIP) Y no queda ninguna actualizacion
 // transaccional pendiente -- ver historyCollector.settled(), que usa esto
@@ -41,10 +46,10 @@ func (e rawCandleEvent) snapshotDone() bool {
 		e.EventFlags&(eventFlagSnapshotEnd|eventFlagSnapshotSnip) != 0
 }
 
-// parseCandleBatch recorre el arreglo COMPACT de dxLink: cada registro
+// parseCandleBatchLayout recorre el arreglo COMPACT de dxLink: cada registro
 // arranca con su simbolo (string) de nuevo, y el ancho no es fijo -- campos
 // finales con valores default/ausentes pueden faltar por registro.
-func parseCandleBatch(data []interface{}) []rawCandleEvent {
+func parseCandleBatchLayout(data []interface{}, layout candleFieldLayout) []rawCandleEvent {
 	var events []rawCandleEvent
 	start := 0
 	for start < len(data) {
@@ -57,7 +62,7 @@ func parseCandleBatch(data []interface{}) []rawCandleEvent {
 		}
 		record := data[start:end]
 		logNonFiniteRecordOnce(record)
-		if ev, ok := parseCandleRecord(record); ok {
+		if ev, ok := parseCandleRecordWithLayout(record, layout); ok {
 			events = append(events, ev)
 		}
 		start = end
@@ -65,29 +70,8 @@ func parseCandleBatch(data []interface{}) []rawCandleEvent {
 	return events
 }
 
-func parseCandleRecord(record []interface{}) (rawCandleEvent, bool) {
-	symbol, ok := record[0].(string)
-	if !ok || symbol == "" {
-		return rawCandleEvent{}, false
-	}
-	ms, _ := fieldFloat(record, 1)
-	flags, _ := fieldFloat(record, 9)
-	return rawCandleEvent{
-		Symbol:     symbol,
-		Timestamp:  time.UnixMilli(int64(ms)),
-		Open:       fieldNullableFloat(record, 2),
-		High:       fieldNullableFloat(record, 3),
-		Low:        fieldNullableFloat(record, 4),
-		Close:      fieldNullableFloat(record, 5),
-		Volume:     fieldNullableFloat(record, 6),
-		VWAP:       fieldNullableFloat(record, 7),
-		EventFlags: int(flags),
-		ObservedAt: time.Now(),
-	}, true
-}
-
 func fieldFloat(record []interface{}, idx int) (float64, bool) {
-	if idx >= len(record) {
+	if idx < 0 || idx >= len(record) {
 		return 0, false
 	}
 	switch v := record[idx].(type) {
@@ -102,7 +86,7 @@ func fieldFloat(record []interface{}, idx int) (float64, bool) {
 }
 
 func fieldNullableFloat(record []interface{}, idx int) *float64 {
-	if idx >= len(record) || record[idx] == nil {
+	if idx < 0 || idx >= len(record) || record[idx] == nil {
 		return nil
 	}
 	f, ok := fieldFloat(record, idx)
