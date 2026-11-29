@@ -2,37 +2,11 @@ package catchup
 
 import (
 	"context"
-	"errors"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/MeTradingPlat/marketdata-service/internal/core/domain"
-	"github.com/MeTradingPlat/marketdata-service/internal/core/ports/in"
 )
-
-type cutRetryIngest struct {
-	in.IngestCandlesService
-	mu    sync.Mutex
-	calls map[string]int
-	errs  map[string][]error
-}
-
-func (i *cutRetryIngest) Backfill(_ context.Context, sym string, _ domain.Timeframe) error {
-	i.mu.Lock()
-	defer i.mu.Unlock()
-	if i.calls == nil {
-		i.calls = make(map[string]int)
-	}
-	idx := i.calls[sym]
-	i.calls[sym]++
-	if idx < len(i.errs[sym]) {
-		return i.errs[sym][idx]
-	}
-	return nil
-}
-
-func (i *cutRetryIngest) RecordTodaysClosedCandles([]domain.Candle) {}
 
 func TestBackfillOutcome_PartialImmediateCut(t *testing.T) {
 	ingest := &cutRetryIngest{errs: map[string][]error{"AAPL": {domain.ErrPartialHistory}}}
@@ -65,5 +39,4 @@ func TestRunPhase_RetriesCutOnceAndReconcilesSummary(t *testing.T) {
 	if summary.saved != 1 || summary.cut != 1 || missing != 0 || ingest.calls["U"] != 2 || ingest.calls["B"] != 1 {
 		t.Fatalf("summary=%+v missing=%d calls=%v", summary, missing, ingest.calls)
 	}
-	var _ = errors.Is
 }
