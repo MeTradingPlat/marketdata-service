@@ -4,6 +4,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -160,7 +161,7 @@ func main() {
 		}
 
 		candles, err := gateway.ProbeMaxDepth(ctx, target.Converted, domain.D1)
-		if err != nil {
+		if err != nil && !errors.Is(err, domain.ErrPartialHistory) {
 			errorCount++
 			failures = append(failures, failureEntry{
 				Original:  target.Original,

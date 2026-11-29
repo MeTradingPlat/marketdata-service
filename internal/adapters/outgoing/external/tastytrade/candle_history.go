@@ -8,6 +8,8 @@ import (
 	"github.com/MeTradingPlat/marketdata-service/internal/core/domain"
 )
 
+var historyDeepWait = 90 * time.Second
+
 const (
 	historyDefaultWait = 15 * time.Second
 	// historyDeepWait es para el probeo de profundidad MAXIMA (sin watermark
@@ -16,7 +18,6 @@ const (
 	// confirmado en vivo: la espera corta cortaba la historia de simbolos
 	// con mucha profundidad y dejaba el backfill truncado para siempre (el
 	// incremental solo trae barras NUEVAS, nunca re-probea hacia atras).
-	historyDeepWait = 90 * time.Second
 
 	// historyBatchDeepGapThreshold: si algun simbolo del lote necesita
 	// ponerse al dia con mas de esto, el lote entero espera historyDeepWait
@@ -86,6 +87,7 @@ func (p *CandlePool) FetchHistoryBatch(ctx context.Context, tf domain.Timeframe,
 	if len(active) == 0 {
 		return map[string][]domain.Candle{}, nil
 	}
+	collector.setRequested(active)
 	ch, err := p.allocator.allocate(ctx, candleKeys(active, tf)...)
 	if err != nil {
 		p.unregisterBatchDispatch(active, tf, dispatchIDs)

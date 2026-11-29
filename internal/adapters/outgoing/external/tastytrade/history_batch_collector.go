@@ -9,15 +9,14 @@ import (
 )
 
 // batchHistoryCollector junta la rafaga historica de MUCHOS simbolos de
-// una sola suscripcion -- mismo criterio de quietud que historyCollector
-// (la rafaga puede venir en varios FEED_DATA), registrando por simbolo las
-// señales de fin (eventFlags) para observabilidad, pero settled() sigue a
-// nivel de lote: silencio de historyQuietPeriod en el lote entero = todos
-// los simbolos terminaron de llegar.
+// una sola suscripcion -- settled() devuelve true en cuanto todos los
+// simbolos pedidos dieron señal de fin (eventFlags), o como respaldo si
+// falta alguno, tras historyQuietPeriod sin eventos con alguna vela completa.
 type batchHistoryCollector struct {
 	tf domain.Timeframe
 
 	mu         sync.Mutex
+	requested  []string
 	data       map[string]map[int64]domain.Candle
 	signaled   map[string]bool
 	snipped    map[string]bool
@@ -62,6 +61,9 @@ func (h *batchHistoryCollector) stats(requested []string, candles map[string][]d
 func (h *batchHistoryCollector) settled() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.allSignaledLocked() {
+		return true
+	}
 	if h.lastUpdate.IsZero() {
 		return false
 	}

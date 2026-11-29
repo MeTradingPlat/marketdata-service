@@ -9,6 +9,7 @@ type phaseSummary struct {
 	saved          int
 	empty          []string
 	cut            int
+	cutJobs        []job
 	upToDate       int
 	skippedLive    int
 	errored        int
@@ -29,6 +30,7 @@ func (s *phaseSummary) merge(o batchOutcome) {
 	s.saved += o.saved
 	s.empty = append(s.empty, o.empty...)
 	s.cut += o.cut
+	s.cutJobs = append(s.cutJobs, o.cutJobs...)
 	s.upToDate += o.upToDate
 	s.skippedLive += o.skippedLive
 	s.errored += o.errored

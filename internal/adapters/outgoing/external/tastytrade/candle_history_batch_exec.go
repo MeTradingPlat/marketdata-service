@@ -40,5 +40,8 @@ func (p *CandlePool) fetchBatchOnChannel(ctx context.Context, ch *pooledChannel,
 	result := collector.complete()
 	cut := errors.Is(err, domain.ErrPartialHistory)
 	logHistoryBatchFinished(ch, tf, collector.stats(active, result), cut)
-	return result, err
+	if incomplete := collector.incomplete(active); len(incomplete) > 0 {
+		return result, &domain.PartialBatchError{Incomplete: incomplete}
+	}
+	return result, nil
 }

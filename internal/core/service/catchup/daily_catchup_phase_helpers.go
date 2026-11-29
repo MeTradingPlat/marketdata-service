@@ -33,6 +33,8 @@ func runUncoveredPhaseOutcome(ctx context.Context, ingest in.IngestCandlesServic
 			mu.Lock()
 			outcome.saved += local.saved
 			outcome.empty = append(outcome.empty, local.empty...)
+			outcome.cut += local.cut
+			outcome.cutJobs = append(outcome.cutJobs, local.cutJobs...)
 			outcome.errored += local.errored
 			outcome.accounted = append(outcome.accounted, local.accounted...)
 			mu.Unlock()

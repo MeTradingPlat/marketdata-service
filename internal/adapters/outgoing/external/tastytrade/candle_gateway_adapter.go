@@ -37,14 +37,11 @@ func (g *Gateway) GetCandlesBatch(ctx context.Context, timeframe domain.Timefram
 // el tope de 2000 velas que tenia el CandleCacheStore del servicio Java --
 // confirmado que ese tope truncaba D1/M1 antes de la profundidad real.
 // Usa FetchHistoryDeep: sin watermark que acote, la rafaga historica de un
-// simbolo profundo puede superar la espera del fetch incremental (ver
-// historyDeepWait en candle_pool.go) y quedar truncada para siempre.
+// simbolo profundo puede superar la espera (ver historyDeepWait en
+// candle_history.go); en ese caso devuelve las velas recibidas junto con
+// ErrPartialHistory para que el llamador las guarde sin marca de avance.
 func (g *Gateway) ProbeMaxDepth(ctx context.Context, symbol string, timeframe domain.Timeframe) ([]domain.Candle, error) {
-	candles, err := g.pool.FetchHistoryDeep(ctx, symbol, timeframe, ProbeFromTime)
-	if errors.Is(err, domain.ErrPartialHistory) {
-		return candles, nil
-	}
-	return candles, err
+	return g.pool.FetchHistoryDeep(ctx, symbol, timeframe, ProbeFromTime)
 }
 
 // ProbeMaxDepthWithWait es ProbeMaxDepth con un wait a eleccion -- solo para

@@ -11,10 +11,9 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-const (
-	backfillMaxAttempts = 3
-	backfillRetryDelay  = 5 * time.Second
-)
+const backfillMaxAttempts = 3
+
+var backfillRetryDelay = 5 * time.Second
 
 // sweepBatchSize es el tamano de lote del barrido -- el agrupamiento
 // original del pool de Java (100 simbolos por suscripcion DxLink): con
@@ -33,6 +32,7 @@ func runPhase(ctx context.Context, gateway out.MarketDataGateway, candles out.Ca
 		return
 	}
 	runCoveredBatchesSummary(ctx, gateway, candles, ingest, covered, tf, duration, workers, summary)
+	retryCutJobs(ctx, ingest, tf, workers, summary)
 
 	elapsed := time.Since(start)
 	missingCount, missingSample := summary.missing(uncovered, covered)
@@ -64,4 +64,20 @@ func runCoveredBatchesSummary(ctx context.Context, gateway out.MarketDataGateway
 		}()
 	}
 	wg.Wait()
+}
+
+func retryCutJobs(ctx context.Context, ingest in.IngestCandlesService, tf domain.Timeframe, workers int, summary *phaseSummary) {
+	if len(summary.cutJobs) == 0 || ctx.Err() != nil {
+		return
+	}
+	retried := len(summary.cutJobs)
+	o := runUncoveredPhaseOutcome(ctx, ingest, summary.cutJobs, workers)
+	recovered := retried - o.cut
+	summary.cut -= recovered
+	summary.saved += o.saved
+	summary.empty = append(summary.empty, o.empty...)
+	summary.errored += o.errored
+	summary.cutJobs = o.cutJobs
+	log.Info().Str("timeframe", string(tf)).Int("retried", retried).Int("recovered", recovered).Int("still_cut", o.cut).
+		Msg("universe sweep cut retry finished")
 }

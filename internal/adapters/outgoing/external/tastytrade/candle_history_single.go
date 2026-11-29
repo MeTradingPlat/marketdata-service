@@ -84,6 +84,10 @@ func (p *CandlePool) fetchHistory(ctx context.Context, symbol string, tf domain.
 		return nil, fmt.Errorf("subscribing history: %w", err)
 	}
 	res.commitAdds(1)
+	return awaitSingleHistory(ctx, collector, wait, cleanup)
+}
+
+func awaitSingleHistory(ctx context.Context, collector *historyCollector, wait time.Duration, cleanup func()) ([]domain.Candle, error) {
 	if err := waitForData(ctx, collector.settled, wait); err != nil {
 		cleanup()
 		if errors.Is(err, domain.ErrPartialHistory) {
@@ -93,6 +97,9 @@ func (p *CandlePool) fetchHistory(ctx context.Context, symbol string, tf domain.
 	}
 	result := collector.complete()
 	cleanup()
+	if !collector.hasSignal() {
+		return result, domain.ErrPartialHistory
+	}
 	return result, nil
 }
 

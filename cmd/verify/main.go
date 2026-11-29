@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -55,8 +56,12 @@ func main() {
 	from := time.Now().Add(-time.Duration(*minutes) * time.Minute)
 	candles, err := pool.FetchHistory(ctx, *symbol, domain.M1, from)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "fetch history failed:", err)
-		os.Exit(1)
+		if errors.Is(err, domain.ErrPartialHistory) {
+			fmt.Fprintln(os.Stderr, "fetch history incomplete:", err)
+		} else {
+			fmt.Fprintln(os.Stderr, "fetch history failed:", err)
+			os.Exit(1)
+		}
 	}
 
 	enc := json.NewEncoder(os.Stdout)

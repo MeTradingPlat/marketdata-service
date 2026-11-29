@@ -97,17 +97,15 @@ func (r *CandleRepository) GetCandles(ctx context.Context, symbol string, timefr
 		return r.getAggregatedCandles(ctx, symbol, timeframe, source, bucket, approxPeriod, bars, before)
 	}
 
-	anchor := before
-	if anchor == nil {
-		newest, err := r.GetWatermark(ctx, symbol, timeframe)
+	var watermark *time.Time
+	if before == nil {
+		var err error
+		watermark, err = r.GetWatermark(ctx, symbol, timeframe)
 		if err != nil {
 			return nil, fmt.Errorf("checking watermark for %s %s: %w", symbol, timeframe, err)
 		}
-		if newest == nil {
-			return []domain.Candle{}, nil
-		}
-		anchor = newest
 	}
+	anchor := resolveCandleAnchor(before, watermark, time.Now())
 	duration, err := timeframe.Duration()
 	if err != nil {
 		return nil, fmt.Errorf("getting duration for %s: %w", timeframe, err)

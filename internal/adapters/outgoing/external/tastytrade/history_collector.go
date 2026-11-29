@@ -58,6 +58,12 @@ func (h *historyCollector) onCandle(ev rawCandleEvent) {
 	}
 }
 
+func (h *historyCollector) hasSignal() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.sawSnapshotDone
+}
+
 func (h *historyCollector) hasData() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -68,8 +69,12 @@ func main() {
 	candles, err := pool.FetchHistoryWithWait(ctx, symbol, tf, from, wait)
 	elapsed := time.Since(start)
 	if err != nil {
-		fmt.Printf("fetch error after %s: %v\n", elapsed, err)
-		os.Exit(1)
+		if errors.Is(err, domain.ErrPartialHistory) {
+			fmt.Printf("fetch incomplete after %s: %v\n", elapsed, err)
+		} else {
+			fmt.Printf("fetch error after %s: %v\n", elapsed, err)
+			os.Exit(1)
+		}
 	}
 	fmt.Printf("done in %s -- %d candles\n", elapsed, len(candles))
 	if len(candles) > 0 {

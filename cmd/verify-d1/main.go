@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -47,8 +48,12 @@ func main() {
 	for _, tf := range []domain.Timeframe{domain.D1, domain.H1, domain.M1} {
 		candles, err := pool.FetchHistory(ctx, symbol, tf, from)
 		if err != nil {
-			fmt.Printf("%s fetch error: %v\n", tf, err)
-			continue
+			if errors.Is(err, domain.ErrPartialHistory) {
+				fmt.Printf("%s fetch incomplete: %v\n", tf, err)
+			} else {
+				fmt.Printf("%s fetch error: %v\n", tf, err)
+				continue
+			}
 		}
 		fmt.Printf("%s candles since %s: %d\n", tf, from.Format("2006-01-02"), len(candles))
 		for _, c := range candles {

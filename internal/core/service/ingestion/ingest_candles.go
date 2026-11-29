@@ -94,6 +94,13 @@ func (s *ingestCandlesService) RecordTodaysClosedCandles(candles []domain.Candle
 	}
 }
 
+func handleFetchErr(candles []domain.Candle, action, symbol string, timeframe domain.Timeframe, err error) ([]domain.Candle, bool, error) {
+	if errors.Is(err, domain.ErrPartialHistory) {
+		return candles, true, fmt.Errorf("%s for %s %s: %w", action, symbol, timeframe, err)
+	}
+	return nil, false, fmt.Errorf("%s for %s %s: %w", action, symbol, timeframe, err)
+}
+
 // fetchForBackfill pide profundidad completa solo la primera vez (sin
 // watermark todavia); de ahi en adelante solo pide desde el ultimo dato
 // guardado, no lo repite todo. Este mismo camino es el que usa el catch-up
@@ -106,7 +113,7 @@ func (s *ingestCandlesService) fetchForBackfill(ctx context.Context, symbol stri
 	if newest == nil {
 		candles, err := s.gateway.ProbeMaxDepth(ctx, symbol, timeframe)
 		if err != nil {
-			return nil, false, fmt.Errorf("probing max depth for %s %s: %w", symbol, timeframe, err)
+			return handleFetchErr(candles, "probing max depth", symbol, timeframe, err)
 		}
 		return candles, true, nil
 	}
@@ -123,10 +130,7 @@ func (s *ingestCandlesService) fetchForBackfill(ctx context.Context, symbol stri
 	from := newest.Add(-IncrementalMargin * duration)
 	candles, err := s.gateway.GetCandles(ctx, symbol, timeframe, from)
 	if err != nil {
-		if errors.Is(err, domain.ErrPartialHistory) {
-			return candles, true, fmt.Errorf("fetching incremental candles for %s %s: %w", symbol, timeframe, err)
-		}
-		return nil, false, fmt.Errorf("fetching incremental candles for %s %s: %w", symbol, timeframe, err)
+		return handleFetchErr(candles, "fetching incremental candles", symbol, timeframe, err)
 	}
 	return candles, true, nil
 }

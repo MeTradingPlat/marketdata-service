@@ -2,7 +2,6 @@ package catchup
 
 import (
 	"context"
-	"reflect"
 	"testing"
 	"time"
 
@@ -44,8 +43,8 @@ func TestBackfillBatchWithRetry_PartialHistory(t *testing.T) {
 	if repo.lastWithWatermark != false {
 		t.Errorf("repo.lastWithWatermark = %v, want false", repo.lastWithWatermark)
 	}
-	if !reflect.DeepEqual(o.empty, []string{"MSFT"}) {
-		t.Errorf("got %v, want [MSFT]", o.empty)
+	if len(o.empty) != 0 || o.cut != 2 {
+		t.Errorf("got empty=%v cut=%d, want empty=[] cut=2", o.empty, o.cut)
 	}
 	if len(ingest.backfillCalls) != 0 {
 		t.Errorf("len(ingest.backfillCalls) = %d, want 0", len(ingest.backfillCalls))
