@@ -156,19 +156,7 @@ func runUniverseCycle(ctx context.Context, cfg *configs.Config, gateway out.Mark
 	// Vivo primero y arriba durante los barridos (keepLive): D1 -> beta -> H1 -> M1.
 	runSweepOrder(sweepOrderSteps{
 		liveRollout: func() bool {
-			select {
-			case <-time.After(liveRolloutSessionGrace):
-			case <-ctx.Done():
-				return false
-			}
-			eligibleLive := liveEligible(activeTracked)
-			log.Info().Int("eligible", len(eligibleLive)).Int("excluded", len(activeTracked)-len(eligibleLive)).Msg("live rollout symbols eligibility")
-			packer.SetMaxChannelsPerConn(cfg.LiveMaxChannelsPerConn)
-			startLiveUniverse(ctx, ingest, eligibleLive)
-			// A partir de aca un simbolo que siga sin IsAttempted ya no esta
-			// "esperando su turno": el reconciler lo trata como cualquier caido.
-			liveRolloutDone.Store(true)
-			return true
+			return runLiveRollout(ctx, cfg, packer, ingest, activeTracked, liveRolloutDone, liveRolloutSessionGrace)
 		},
 		d1: func() {
 			catchup.RunSweepPhase(ctx, gateway, candles, ingest, tracked, domain.D1, cfg.SweepWorkers, true)
@@ -183,7 +171,7 @@ func runUniverseCycle(ctx context.Context, cfg *configs.Config, gateway out.Mark
 			catchup.RunSweepPhase(ctx, gateway, candles, ingest, activeTracked, domain.H1, cfg.SweepWorkers, true)
 		},
 		m1: func() int {
-			return catchup.RunSweepPhase(ctx, gateway, candles, ingest, activeTracked, domain.M1, cfg.SweepWorkers, true)
+			return sweepM1(ctx, cfg, gateway, candles, ingest, activeTracked, packer, liveRolloutDone, time.Now())
 		},
 		prices: func(m1Saved int) {
 			seedSnapshotTracker(ctx, candles, tracker, activeTracked)
