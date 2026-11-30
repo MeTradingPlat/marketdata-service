@@ -23,6 +23,6 @@ func sweepM1(ctx context.Context, cfg *configs.Config, gateway out.MarketDataGat
 	gateway.ResetLiveConnections()
 	log.Info().Msg("market closed: M1 sweep with live connections closed for verification")
 	saved := catchup.RunSweepPhase(ctx, gateway, candles, ingest, tracked, domain.M1, cfg.SweepWorkers, false)
-	runLiveRollout(ctx, cfg, packer, ingest, tracked, liveRolloutDone, 0)
+	runLiveRollout(ctx, cfg, packer, ingest, tracked, liveRolloutDone, liveRolloutSessionGrace)
 	return saved
 }
