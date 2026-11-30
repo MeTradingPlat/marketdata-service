@@ -35,11 +35,8 @@ func TestBuildCandleSaveBatch(t *testing.T) {
 	}
 	dailies := []domain.Candle{{Symbol: "AAPL", Timeframe: domain.D1, Timestamp: ts}}
 
-	if got := buildCandleSaveBatch(candles, dailies, true).Len(); got != 5 {
-		t.Fatalf("withWatermark=true Len() = %d, want 5", got)
-	}
-	if got := buildCandleSaveBatch(candles, dailies, false).Len(); got != 3 {
-		t.Fatalf("withWatermark=false Len() = %d, want 3", got)
+	if got := buildCandleSaveBatch(candles, dailies).Len(); got != 3 {
+		t.Fatalf("live Len() = %d, want 3", got)
 	}
 }
 
@@ -76,7 +73,7 @@ func TestBuildCandleSaveBatch_ObservedAtParam(t *testing.T) {
 		{Symbol: "MSFT", Timeframe: domain.M1, Timestamp: ts, ObservedAt: obs},
 	}
 
-	batch := buildCandleSaveBatch(candles, nil, false)
+	batch := buildCandleSaveBatch(candles, nil)
 	if len(batch.QueuedQueries) != 2 {
 		t.Fatalf("QueuedQueries = %d, want 2", len(batch.QueuedQueries))
 	}

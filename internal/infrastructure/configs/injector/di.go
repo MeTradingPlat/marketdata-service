@@ -35,6 +35,7 @@ func BuildContainer() *dig.Container {
 	checkErr(container.Provide(provideTimescalePool))
 	checkErr(container.Provide(provideTimescaleWritePool))
 	checkErr(container.Provide(provideTimescaleSnapshotPool))
+	checkErr(container.Provide(provideTimescaleLoadPool))
 	checkErr(container.Provide(provideCandleRepository))
 	checkErr(container.Provide(provideCandleSpool))
 	checkErr(container.Provide(provideSymbolRepository))
@@ -130,8 +131,14 @@ func provideTimescaleSnapshotPool(cfg *configs.Config) snapshotPool {
 	return snapshotPool{pool: storage.SnapshotPoolInstanceTimescale(cfg)}
 }
 
-func provideCandleRepository(pool *pgxpool.Pool, writePool writePool, snapshotPool snapshotPool) out.CandleRepository {
-	return timescale.NewCandleRepository(pool, writePool.pool, snapshotPool.pool)
+type loadPool struct{ pool *pgxpool.Pool }
+
+func provideTimescaleLoadPool(cfg *configs.Config) loadPool {
+	return loadPool{pool: storage.LoadPoolInstanceTimescale(cfg)}
+}
+
+func provideCandleRepository(pool *pgxpool.Pool, writePool writePool, snapshotPool snapshotPool, loadPool loadPool) out.CandleRepository {
+	return timescale.NewCandleRepository(pool, writePool.pool, snapshotPool.pool, loadPool.pool)
 }
 
 func provideCandleSpool(cfg *configs.Config) out.CandleSpool {

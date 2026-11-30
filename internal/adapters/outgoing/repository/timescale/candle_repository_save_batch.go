@@ -30,13 +30,6 @@ func consumeCandleBatchResults(results batchResultCloser, candleCount, dailyCoun
 	return affected, nil
 }
 
-func upsertCandleQuery(tf domain.Timeframe) string {
-	if candleTable(tf) == "candles_history" {
-		return upsertCandleSQLCandlesHistory
-	}
-	return upsertCandleSQLCandles
-}
-
 func observedAtParam(t time.Time) any {
 	if t.IsZero() {
 		return nil
@@ -44,14 +37,11 @@ func observedAtParam(t time.Time) any {
 	return t
 }
 
-func buildCandleSaveBatch(candles, latestDailies []domain.Candle, withWatermark bool) *pgx.Batch {
+func buildCandleSaveBatch(candles, latestDailies []domain.Candle) *pgx.Batch {
 	batch := &pgx.Batch{}
 	for _, c := range candles {
 		batch.Queue(upsertCandleQuery(c.Timeframe), c.Symbol, string(c.Timeframe), c.Timestamp,
-			c.Open, c.High, c.Low, c.Close, c.Volume, c.TradeCount, c.VWAP, c.Source, withWatermark, observedAtParam(c.ObservedAt))
-		if withWatermark {
-			batch.Queue(upsertWatermarkSQL, c.Symbol, string(c.Timeframe), c.Timestamp)
-		}
+			c.Open, c.High, c.Low, c.Close, c.Volume, c.TradeCount, c.VWAP, c.Source, false, observedAtParam(c.ObservedAt))
 	}
 	for _, c := range latestDailies {
 		batch.Queue(updateLastVolumeSQL, c.Symbol, c.Volume, c.Timestamp)

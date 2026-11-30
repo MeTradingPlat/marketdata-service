@@ -48,8 +48,6 @@ CREATE TABLE IF NOT EXISTS candles (
     PRIMARY KEY (symbol_id, timeframe, ts)
 );
 
-CREATE INDEX IF NOT EXISTS idx_candles_symbol_tf ON candles (symbol_id, timeframe);
-
 -- Mismo patron probado en historical-data-service: hypertable comprimida
 -- por serie (symbol_id+timeframe). chunk_time_interval bajado de 7 a 2 dias
 -- el 2026-08-23, y de 2 a 1 dia el 2026-09-02: compress_after de TimescaleDB
@@ -121,7 +119,6 @@ CREATE TABLE IF NOT EXISTS candles_history (
     last_written_at TIMESTAMPTZ,
     PRIMARY KEY (symbol_id, timeframe, ts)
 );
-CREATE INDEX IF NOT EXISTS idx_candles_history_symbol_tf ON candles_history (symbol_id, timeframe);
 SELECT create_hypertable('candles_history', 'ts', chunk_time_interval => INTERVAL '30 days', if_not_exists => TRUE);
 ALTER TABLE candles_history SET (timescaledb.compress, timescaledb.compress_segmentby = 'symbol_id, timeframe', timescaledb.compress_orderby = 'ts DESC');
 SELECT add_compression_policy('candles_history', INTERVAL '35 days', if_not_exists => TRUE, initial_start => '2026-01-01 02:30:00+00'::timestamptz);

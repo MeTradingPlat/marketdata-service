@@ -20,10 +20,14 @@ type CandleRepository struct {
 	// storage.snapshotPoolConns: aisla esas dos consultas de las
 	// agregaciones time_bucket de H1/D1 que compiten por el pool general.
 	snapshotPool *pgxpool.Pool
+	loadPool     *pgxpool.Pool
 }
 
-func NewCandleRepository(pool, writePool, snapshotPool *pgxpool.Pool) *CandleRepository {
-	return &CandleRepository{pool: pool, writePool: writePool, snapshotPool: snapshotPool}
+func NewCandleRepository(pool, writePool, snapshotPool, loadPool *pgxpool.Pool) *CandleRepository {
+	if loadPool == nil {
+		loadPool = writePool
+	}
+	return &CandleRepository{pool: pool, writePool: writePool, snapshotPool: snapshotPool, loadPool: loadPool}
 }
 
 const deadlockRetries = 5
@@ -42,33 +46,6 @@ func execWithDeadlockRetry(ctx context.Context, exec func(context.Context) error
 	return err
 }
 
-// verified marca si la vela vino del refill/backfill (watermark TRUE, dato
-// verificado de TastyTrade) o del live en vivo (provisional -- un reinicio
-// la re-pide). El upsert con verified=TRUE pisa una verified=FALSE, y con
-// el mismo verified solo pisa si la fila existente no tiene observed_at o la
-// nueva es igual o mas reciente; el live jamas pisa una verificada.
-const upsertCandleSQL = `
-	INSERT INTO %[1]s (symbol_id, timeframe, ts, open, high, low, close, volume, trade_count, vwap, source, verified, last_written_at, observed_at)
-	SELECT symbol_id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now(), COALESCE($13::timestamptz, now()) FROM tracked_symbols WHERE symbol = $1
-	ON CONFLICT (symbol_id, timeframe, ts) DO UPDATE SET
-		open = EXCLUDED.open, high = EXCLUDED.high, low = EXCLUDED.low, close = EXCLUDED.close,
-		volume = EXCLUDED.volume, trade_count = EXCLUDED.trade_count, vwap = EXCLUDED.vwap,
-		verified = %[1]s.verified OR EXCLUDED.verified, last_written_at = now(), observed_at = EXCLUDED.observed_at
-	WHERE (EXCLUDED.verified AND NOT %[1]s.verified) OR (EXCLUDED.verified = %[1]s.verified AND (%[1]s.observed_at IS NULL OR EXCLUDED.observed_at >= %[1]s.observed_at))
-`
-
-var (
-	upsertCandleSQLCandles        = fmt.Sprintf(upsertCandleSQL, "candles")
-	upsertCandleSQLCandlesHistory = fmt.Sprintf(upsertCandleSQL, "candles_history")
-)
-
-const upsertWatermarkSQL = `
-	INSERT INTO watermarks (symbol_id, timeframe, last_ts, updated_at)
-	SELECT symbol_id, $2, $3, now() FROM tracked_symbols WHERE symbol = $1
-	ON CONFLICT (symbol_id, timeframe) DO UPDATE SET
-		last_ts = GREATEST(watermarks.last_ts, EXCLUDED.last_ts), updated_at = now()
-`
-
 // updateLastVolumeSQL solo se encola para velas D1 -- la comparacion contra
 // last_volume_ts evita que el re-fetch defensivo del catch-up nocturno
 // (10 dias hacia atras, ver ingestion.IncrementalMargin) pise el volumen mas
@@ -84,14 +61,68 @@ func (r *CandleRepository) Save(ctx context.Context, candles []domain.Candle, wi
 		return nil
 	}
 	latestDailies := latestDailyBySymbol(candles)
+	if withWatermark {
+		return r.saveSetBased(ctx, candles, latestDailies)
+	}
 	return execWithDeadlockRetry(ctx, func(ctx context.Context) error {
-		batch := buildCandleSaveBatch(candles, latestDailies, withWatermark)
+		batch := buildCandleSaveBatch(candles, latestDailies)
 		results := r.writePool.SendBatch(ctx, batch)
-		affected, err := consumeCandleBatchResults(results, len(candles), len(latestDailies), withWatermark)
+		affected, err := consumeCandleBatchResults(results, len(candles), len(latestDailies), false)
 		if err != nil {
 			return err
 		}
-		checkBatchRowsAffected(int64(len(candles)), affected, withWatermark)
+		checkBatchRowsAffected(int64(len(candles)), affected, false)
 		return nil
 	})
+}
+
+func (r *CandleRepository) saveSetBased(ctx context.Context, candles, latestDailies []domain.Candle) error {
+	symbolIDs, err := r.resolveSymbolIDs(ctx, candles)
+	if err != nil {
+		return err
+	}
+	groups, dedupedCount := groupCandlesBySeries(candles, symbolIDs, true)
+	if len(groups) == 0 {
+		return nil
+	}
+	return execWithDeadlockRetry(ctx, func(ctx context.Context) error {
+		batch := buildSetBasedSaveBatch(groups, latestDailies)
+		results := r.loadPool.SendBatch(ctx, batch)
+		affected, err := consumeCandleBatchResults(results, len(groups), len(latestDailies), true)
+		if err != nil {
+			return err
+		}
+		checkBatchRowsAffected(int64(dedupedCount), affected, true)
+		return nil
+	})
+}
+
+func (r *CandleRepository) resolveSymbolIDs(ctx context.Context, candles []domain.Candle) (map[string]int32, error) {
+	seen := make(map[string]struct{}, len(candles))
+	symbols := make([]string, 0, len(candles))
+	for _, c := range candles {
+		if _, ok := seen[c.Symbol]; ok {
+			continue
+		}
+		seen[c.Symbol] = struct{}{}
+		symbols = append(symbols, c.Symbol)
+	}
+	rows, err := r.loadPool.Query(ctx, resolveSymbolIDsSQL, symbols)
+	if err != nil {
+		return nil, fmt.Errorf("resolving symbol IDs: %w", err)
+	}
+	defer rows.Close()
+	ids := make(map[string]int32, len(symbols))
+	for rows.Next() {
+		var sym string
+		var id int32
+		if err := rows.Scan(&sym, &id); err != nil {
+			return nil, fmt.Errorf("scanning symbol ID: %w", err)
+		}
+		ids[sym] = id
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterating symbol IDs: %w", err)
+	}
+	return ids, nil
 }

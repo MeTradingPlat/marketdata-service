@@ -22,7 +22,7 @@ func openIntegrationRepo(t *testing.T) (*CandleRepository, *pgxpool.Pool) {
 		t.Fatalf("pgxpool.New: %v", err)
 	}
 	t.Cleanup(pool.Close)
-	return NewCandleRepository(pool, pool, pool), pool
+	return NewCandleRepository(pool, pool, pool, pool), pool
 }
 
 func setupIntegrationSymbol(t *testing.T, pool *pgxpool.Pool, sym string) {

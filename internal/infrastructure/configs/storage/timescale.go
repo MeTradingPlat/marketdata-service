@@ -20,6 +20,9 @@ var (
 
 	snapshotOnce     sync.Once
 	snapshotInstance *pgxpool.Pool
+
+	loadOnce     sync.Once
+	loadInstance *pgxpool.Pool
 )
 
 func ConnInstanceTimescale(cfg *configs.Config) *pgxpool.Pool {
@@ -39,11 +42,17 @@ func ConnInstanceTimescale(cfg *configs.Config) *pgxpool.Pool {
 // son inocuas para locks y memoria.
 const writePoolConns = 4
 
-func WritePoolInstanceTimescale(cfg *configs.Config) *pgxpool.Pool {
-	writeOnce.Do(func() {
-		writeInstance = connectWithSize(cfg, writePoolConns)
+func poolInstance(once *sync.Once, instance **pgxpool.Pool, open func() *pgxpool.Pool) *pgxpool.Pool {
+	once.Do(func() {
+		*instance = open()
 	})
-	return writeInstance
+	return *instance
+}
+
+func WritePoolInstanceTimescale(cfg *configs.Config) *pgxpool.Pool {
+	return poolInstance(&writeOnce, &writeInstance, func() *pgxpool.Pool {
+		return connectWithSize(cfg, writePoolConns)
+	})
 }
 
 // snapshotPoolConns: pool DEDICADO a fundamentals/realtime (intraday
@@ -58,10 +67,20 @@ func WritePoolInstanceTimescale(cfg *configs.Config) *pgxpool.Pool {
 const snapshotPoolConns = 3
 
 func SnapshotPoolInstanceTimescale(cfg *configs.Config) *pgxpool.Pool {
-	snapshotOnce.Do(func() {
-		snapshotInstance = connectWithSize(cfg, snapshotPoolConns)
+	return poolInstance(&snapshotOnce, &snapshotInstance, func() *pgxpool.Pool {
+		return connectWithSize(cfg, snapshotPoolConns)
 	})
-	return snapshotInstance
+}
+
+const loadPoolConns = 4
+
+func LoadPoolInstanceTimescale(cfg *configs.Config) *pgxpool.Pool {
+	return poolInstance(&loadOnce, &loadInstance, func() *pgxpool.Pool {
+		return connectWithRuntimeParams(cfg, loadPoolConns, map[string]string{
+			"statement_timeout":                   "0",
+			"idle_in_transaction_session_timeout": "0",
+		})
+	})
 }
 
 func connect(cfg *configs.Config) *pgxpool.Pool {
@@ -87,6 +106,10 @@ const (
 )
 
 func connectWithSize(cfg *configs.Config, maxConns int) *pgxpool.Pool {
+	return connectWithRuntimeParams(cfg, maxConns, nil)
+}
+
+func connectWithRuntimeParams(cfg *configs.Config, maxConns int, runtimeParams map[string]string) *pgxpool.Pool {
 	dsn := fmt.Sprintf("host=%s port=%s dbname=%s user=%s password=%s sslmode=disable pool_max_conns=%d",
 		cfg.DBHost, cfg.DBPort, cfg.DBName, cfg.DBUser, cfg.DBPassword, maxConns)
 
@@ -97,6 +120,14 @@ func connectWithSize(cfg *configs.Config, maxConns int) *pgxpool.Pool {
 	poolCfg.MaxConnLifetime = maxConnLifetime
 	poolCfg.MaxConnLifetimeJitter = maxConnLifetimeJitter
 	poolCfg.MaxConnIdleTime = maxConnIdleTime
+	if len(runtimeParams) > 0 {
+		if poolCfg.ConnConfig.RuntimeParams == nil {
+			poolCfg.ConnConfig.RuntimeParams = make(map[string]string, len(runtimeParams))
+		}
+		for k, v := range runtimeParams {
+			poolCfg.ConnConfig.RuntimeParams[k] = v
+		}
+	}
 
 	pool, err := pgxpool.NewWithConfig(context.Background(), poolCfg)
 	if err != nil {
