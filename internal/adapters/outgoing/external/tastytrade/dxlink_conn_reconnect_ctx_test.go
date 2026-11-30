@@ -56,7 +56,13 @@ func TestDxLinkConn_RepeatedConnectsDoNotMultiplyWatchLoops(t *testing.T) {
 		}
 	}
 	runtime.Gosched()
-	if got := runtime.NumGoroutine(); got > base+3 {
+	deadline := time.Now().Add(2 * time.Second)
+	got := runtime.NumGoroutine()
+	for got > base+3 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+		got = runtime.NumGoroutine()
+	}
+	if got > base+3 {
 		t.Fatalf("goroutines grew across reconnects: base=%d got=%d", base, got)
 	}
 }
