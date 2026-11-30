@@ -21,6 +21,8 @@ type Config struct {
 	LiveMaxChannelsPerConn      int
 	HistorySubChangesPerMinute  int
 	SweepWorkers                int
+	LiveStartWindowHours        int
+	SkipVolumeProfile           bool
 	SessionResetHour            int
 	SessionResetMinute          int
 	MaxConcurrentBatchResponses int
@@ -56,6 +58,15 @@ func envIntOr(key string, fallback int) int {
 	return fallback
 }
 
+func envBoolOr(key string, fallback bool) bool {
+	if v := os.Getenv(key); v != "" {
+		if b, err := strconv.ParseBool(v); err == nil {
+			return b
+		}
+	}
+	return fallback
+}
+
 func positiveOr(n, fallback int) int {
 	if n < 1 {
 		return fallback
@@ -79,6 +90,8 @@ func Load() *Config {
 		LiveMaxChannelsPerConn:     positiveOr(envIntOr("LIVE_MAX_CHANNELS_PER_CONN", 10), 10),
 		HistorySubChangesPerMinute: positiveOr(envIntOr("HISTORY_SUB_CHANGES_PER_MINUTE", 8000), 8000),
 		SweepWorkers:               envIntOr("SWEEP_WORKERS", 25),
+		LiveStartWindowHours:       positiveOr(envIntOr("LIVE_START_WINDOW_HOURS", 24), 24),
+		SkipVolumeProfile:          envBoolOr("SKIP_VOLUME_PROFILE", false),
 		// Reset diario de sesiones de TastyTrade a las 00:05 UTC (mercado US ya
 		// cerrado desde las 00:00 UTC) -- ver StartSessionResetLoop.
 		SessionResetHour:   envIntOr("SESSION_RESET_HOUR", 0),

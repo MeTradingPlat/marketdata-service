@@ -21,7 +21,7 @@ var backfillRetryDelay = 5 * time.Second
 const sweepBatchSize = 100
 
 // runPhase corre UN timeframe hasta el final; todos los workers terminan (wg.Wait) antes de la fase siguiente.
-func runPhase(ctx context.Context, gateway out.MarketDataGateway, candles out.CandleRepository, ingest in.IngestCandlesService, uncovered, covered []job, tf domain.Timeframe, workers int) {
+func runPhase(ctx context.Context, gateway out.MarketDataGateway, candles out.CandleRepository, ingest in.IngestCandlesService, uncovered, covered []job, tf domain.Timeframe, workers int) int {
 	start := time.Now()
 	summary := newPhaseSummary(uncovered, covered)
 	summary.merge(runUncoveredPhaseOutcome(ctx, ingest, uncovered, workers))
@@ -29,7 +29,7 @@ func runPhase(ctx context.Context, gateway out.MarketDataGateway, candles out.Ca
 	duration, err := tf.Duration()
 	if err != nil {
 		log.Error().Err(err).Str("timeframe", string(tf)).Msg("universe sweep: resolving timeframe duration")
-		return
+		return summary.saved
 	}
 	runCoveredBatchesSummary(ctx, gateway, candles, ingest, covered, tf, duration, workers, summary)
 	retryCutJobs(ctx, ingest, tf, workers, summary)
@@ -38,6 +38,7 @@ func runPhase(ctx context.Context, gateway out.MarketDataGateway, candles out.Ca
 	missingCount, missingSample := summary.missing(uncovered, covered)
 	logPhaseSummary(tf, summary, missingCount, missingSample, elapsed)
 	reportPhase(tf, summary.requested, len(summary.empty), summary.partialBatches, elapsed)
+	return summary.saved
 }
 
 func runCoveredBatchesSummary(ctx context.Context, gateway out.MarketDataGateway, candles out.CandleRepository, ingest in.IngestCandlesService, covered []job, tf domain.Timeframe, duration time.Duration, workers int, summary *phaseSummary) {

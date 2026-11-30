@@ -20,23 +20,17 @@ import (
 // StartUniverseCycle corre el ciclo completo del universo una vez al
 // arrancar y despues en cada ventana de mantenimiento (mercado cerrado).
 //
-// Orden del barrido (diseno original del usuario, pensado para MINIMIZAR
-// carga en el servidor): D1 primero con lotes de 100 simbolos por
-// suscripcion; al terminar se desuscribe y se CIERRAN las conexiones para
-// asegurarse de que la fase termino; luego H1 con el mismo patron; y por
-// ultimo M1, que se queda suscrito para siempre. Cada fase arranca con
-// cero sesiones abiertas ante TastyTrade -- confirmado en vivo que
-// arrastrar conexiones de una fase a la siguiente puede superar el limite
-// de sesiones concurrentes. Cada simbolo retoma desde su propio watermark
-// (con replay de lo perdido en M1), sin hueco real de datos.
+// Orden del ciclo: reconciliar universo -> rollout vivo M1 -> D1 -> beta ->
+// H1 -> M1 -> prevClose/volumen. El vivo queda arriba durante los barridos
+// (keepLive: RunSweepPhase no cierra conexiones); los barridos usan el
+// allocator y el freno de ritmo existentes, y el M1 historico salta los
+// simbolos ya en vivo. Cada simbolo retoma desde su propio watermark.
 //
 // Los fundamentales que son REST puro (trading status, market metrics,
 // earnings history, y en background el externo de SEC/FINRA) van ANTES de
-// D1/H1/M1, no despues -- no compiten por conexiones DxLink con las fases
-// de velas y no hay motivo para que esperen 20-30 min a que el barrido
-// termine. Solo beta (D1) y prevClose/prevPostMarketVolume (M1) quedan
-// despues de su fase respectiva, porque esos si dependen de velas propias
-// recien sembradas (ver el cuerpo de runUniverseCycle).
+// las velas: no compiten por conexiones DxLink. Solo beta (D1) y
+// prevClose/prevPostMarketVolume (M1) quedan despues de su fase, porque
+// dependen de velas propias recien sembradas (ver runUniverseCycle).
 func StartUniverseCycle(ctx context.Context, cfg *configs.Config, gateway out.MarketDataGateway, symbols out.SymbolRepository, candles out.CandleRepository, fundamentals out.FundamentalsRepository, volumeProfiles out.VolumeProfileRepository, ingest in.IngestCandlesService, edgar out.SharesOutstandingGateway, insiders out.InsiderOwnershipGateway, finra out.ShortInterestGateway, profile out.ProfileSharesGateway, backfilling *atomic.Bool, tracker *intraday.SnapshotTracker, fundamentalsCache *fundamentals2.FundamentalsCache, symbolsCache *metadata.SymbolsCache, liveRolloutDone *atomic.Bool, packer channelPacker) {
 	go func() {
 		runUniverseCycle(ctx, cfg, gateway, symbols, candles, fundamentals, volumeProfiles, ingest, edgar, insiders, finra, profile, backfilling, tracker, fundamentalsCache, symbolsCache, liveRolloutDone, true, packer)
@@ -145,57 +139,67 @@ func runUniverseCycle(ctx context.Context, cfg *configs.Config, gateway out.Mark
 	// rollout por su turno.
 	liveRolloutDone.Store(false)
 
-	// FASE 1: D1 + beta (guard por-simbolo, se calcula con D1 propio).
-	pauseCompression(ctx, candles)
-	catchup.RunSweepPhase(ctx, gateway, candles, ingest, tracked, domain.D1, cfg.SweepWorkers)
-	// RefreshBeta usa el guard por-simbolo beta_updated_at: solo calcula
-	// los simbolos cuyo beta no se calculo en esta ventana de
-	// mantenimiento (ver beta_refresh.go).
-	refreshWithRetry("beta", func() error {
-		return catchup.RefreshBeta(ctx, candles, fundamentals, fundamentalsCache, windowStart)
-	})
+	// El replay inicial del vivo sin watermark se acota; la profundidad la trae el barrido.
+	if w, ok := gateway.(interface{ SetLiveStartWindow(time.Duration) }); ok {
+		w.SetLiveStartWindow(time.Duration(cfg.LiveStartWindowHours) * time.Hour)
+	}
 
 	// Simbolos sin D1 nuevo hace demasiado (fusion de SPAC, deslistado, nota
 	// vencida -- TastyTrade los sigue listando "activos" pero dxFeed no manda
-	// mas dato) no pagan H1/M1/suscripcion en vivo -- el D1 de ARRIBA, que
-	// SIEMPRE corre para el universo completo, es la unica señal de "¿ya
-	// volvio?" que hace falta (ver FilterStaleSymbols).
+	// mas dato) no pagan H1/M1/suscripcion en vivo (ver FilterStaleSymbols).
+	// Con el vivo primero se filtra con el D1 de la ventana anterior.
 	activeTracked := catchup.FilterStaleSymbols(ctx, candles, tracked, time.Now())
 
-	// FASE 2: H1, desde cero sesiones (RunSweepPhase cierra al terminar).
-	catchup.RunSweepPhase(ctx, gateway, candles, ingest, activeTracked, domain.H1, cfg.SweepWorkers)
+	// Reanuda la compresion al final del ciclo, tambien ante un return anticipado.
+	defer pauseCompressionScoped(ctx, candles)()
 
-	// FASE 3: M1 en vivo (se queda suscrito) + prevClose (va DESPUES del rollout M1).
-	catchup.RunSweepPhase(ctx, gateway, candles, ingest, activeTracked, domain.M1, cfg.SweepWorkers)
-	resumeCompression(candles)
-
-	// Sembrar el SnapshotTracker con UNA sola consulta de lote justo
-	// despues del sweep M1 y antes de abrir las suscripciones en vivo.
-	seedSnapshotTracker(ctx, candles, tracker, activeTracked)
-
-	select {
-	case <-time.After(liveRolloutSessionGrace):
-	case <-ctx.Done():
-		return
-	}
-
-	eligibleLive := liveEligible(activeTracked)
-	log.Info().Int("eligible", len(eligibleLive)).Int("excluded", len(activeTracked)-len(eligibleLive)).Msg("live rollout symbols eligibility")
-	packer.SetMaxChannelsPerConn(cfg.LiveMaxChannelsPerConn)
-	startLiveUniverse(ctx, ingest, eligibleLive)
-	// A partir de aca un simbolo que siga sin IsAttempted no esta "esperando
-	// su turno" -- se cayo de la foto de tracked/activeTracked y el reconciler ya lo puede tratar como
-	// cualquier otro caido.
-	liveRolloutDone.Store(true)
-	refreshWithRetry("prev close", func() error {
-		return catchup.RefreshPrevClose(ctx, candles, fundamentals, fundamentalsCache, windowStart)
+	// Vivo primero y arriba durante los barridos (keepLive): D1 -> beta -> H1 -> M1.
+	runSweepOrder(sweepOrderSteps{
+		liveRollout: func() bool {
+			select {
+			case <-time.After(liveRolloutSessionGrace):
+			case <-ctx.Done():
+				return false
+			}
+			eligibleLive := liveEligible(activeTracked)
+			log.Info().Int("eligible", len(eligibleLive)).Int("excluded", len(activeTracked)-len(eligibleLive)).Msg("live rollout symbols eligibility")
+			packer.SetMaxChannelsPerConn(cfg.LiveMaxChannelsPerConn)
+			startLiveUniverse(ctx, ingest, eligibleLive)
+			// A partir de aca un simbolo que siga sin IsAttempted ya no esta
+			// "esperando su turno": el reconciler lo trata como cualquier caido.
+			liveRolloutDone.Store(true)
+			return true
+		},
+		d1: func() {
+			catchup.RunSweepPhase(ctx, gateway, candles, ingest, tracked, domain.D1, cfg.SweepWorkers, true)
+		},
+		// RefreshBeta usa el guard por-simbolo beta_updated_at (ver beta_refresh.go).
+		beta: func() {
+			refreshWithRetry("beta", func() error {
+				return catchup.RefreshBeta(ctx, candles, fundamentals, fundamentalsCache, windowStart)
+			})
+		},
+		h1: func() {
+			catchup.RunSweepPhase(ctx, gateway, candles, ingest, activeTracked, domain.H1, cfg.SweepWorkers, true)
+		},
+		m1: func() int {
+			return catchup.RunSweepPhase(ctx, gateway, candles, ingest, activeTracked, domain.M1, cfg.SweepWorkers, true)
+		},
+		prices: func(m1Saved int) {
+			seedSnapshotTracker(ctx, candles, tracker, activeTracked)
+			refreshWithRetry("prev close", func() error {
+				return catchup.RefreshPrevClose(ctx, candles, fundamentals, fundamentalsCache, windowStart)
+			})
+			refreshWithRetry("prev post market volume", func() error {
+				return catchup.RefreshPrevPostMarketVolume(ctx, candles, fundamentals, fundamentalsCache, windowStart)
+			})
+			if !shouldRefreshVolumeProfile(cfg.SkipVolumeProfile, m1Saved) {
+				log.Info().Bool("skip_config", cfg.SkipVolumeProfile).Int("m1_saved", m1Saved).Msg("volume profile refresh skipped")
+				return
+			}
+			refreshWithRetry("volume profile", func() error {
+				return catchup.RefreshVolumeProfile(ctx, volumeProfiles, windowStart, time.Now())
+			})
+		},
 	})
-	refreshWithRetry("prev post market volume", func() error {
-		return catchup.RefreshPrevPostMarketVolume(ctx, candles, fundamentals, fundamentalsCache, windowStart)
-	})
-	refreshWithRetry("volume profile", func() error {
-		return catchup.RefreshVolumeProfile(ctx, volumeProfiles, windowStart, time.Now())
-	})
-	// Todo lo que este ciclo escribio ya quedo reflejado en el cache al
-	// momento de escribirse. Ya no hace falta un ReloadAll de cierre.
 }

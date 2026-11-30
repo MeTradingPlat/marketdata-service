@@ -3,6 +3,7 @@ package tastytrade
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"github.com/MeTradingPlat/marketdata-service/internal/core/domain"
@@ -19,6 +20,8 @@ type Gateway struct {
 	pool  *CandlePool
 
 	openInterestCache openInterestCache
+
+	liveStartWindow atomic.Int64
 }
 
 func NewGateway(oauth *OAuth, pool *CandlePool) *Gateway {
@@ -58,15 +61,28 @@ func (g *Gateway) ProbeMaxDepthWithWait(ctx context.Context, symbol string, time
 }
 
 // SubscribeLiveCandles trata "from" en cero (sin watermark todavia, simbolo
-// nuevo) igual que ProbeMaxDepth: pide toda la profundidad M1 real que
-// TastyTrade entregue en vez de arrancar la suscripcion en vivo sin nada de
-// historial detras. onClosed recibe cada vela M1 al cerrar; onTick recibe la
+// nuevo) con un replay acotado a liveStartWindow (por defecto 24 h) en vez de
+// ProbeFromTime: la profundidad completa la trae el barrido, no el vivo. Es
+// solo el punto de arranque de la suscripcion; no escribe watermark.
+// onClosed recibe cada vela M1 al cerrar; onTick recibe la
 // vela en formacion despues de CADA tick (la que dibuja el grafico en vivo).
 func (g *Gateway) SubscribeLiveCandles(ctx context.Context, symbol string, from time.Time, onClosed func(domain.Candle), onTick func(domain.Candle)) error {
-	if from.IsZero() {
-		from = ProbeFromTime
-	}
+	from = liveStartFrom(from, time.Now(), time.Duration(g.liveStartWindow.Load()))
 	return g.pool.SubscribeLive(ctx, symbol, from, onClosed, onTick)
+}
+
+func liveStartFrom(from, now time.Time, window time.Duration) time.Time {
+	if !from.IsZero() {
+		return from
+	}
+	if window <= 0 {
+		return ProbeFromTime
+	}
+	return now.Add(-window)
+}
+
+func (g *Gateway) SetLiveStartWindow(window time.Duration) {
+	g.liveStartWindow.Store(int64(window))
 }
 
 func (g *Gateway) CurrentCandle(symbol string) (domain.Candle, bool) {

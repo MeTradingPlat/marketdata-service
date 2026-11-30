@@ -33,3 +33,10 @@ func resumeCompression(candles out.CandleRepository) {
 	}
 	log.Info().Msg("compression resumed")
 }
+
+// pauseCompressionScoped pausa la compresion y devuelve la funcion que la
+// reanuda; se usa con defer para que un return anticipado no la deje apagada.
+func pauseCompressionScoped(ctx context.Context, candles out.CandleRepository) func() {
+	pauseCompression(ctx, candles)
+	return func() { resumeCompression(candles) }
+}

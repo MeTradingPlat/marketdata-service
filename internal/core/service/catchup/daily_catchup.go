@@ -130,10 +130,11 @@ func ReconcileAndTracked(ctx context.Context, gateway out.MarketDataGateway, sym
 	return tracked
 }
 
-// RunSweepPhase ejecuta el barrido de UN timeframe y cierra TODAS las conexiones DxLink al terminar.
-func RunSweepPhase(ctx context.Context, gateway out.MarketDataGateway, candles out.CandleRepository, ingest in.IngestCandlesService, tracked []domain.Symbol, tf domain.Timeframe, workers int) {
+// RunSweepPhase ejecuta el barrido de UN timeframe y devuelve las velas guardadas.
+// Cierra TODAS las conexiones DxLink al terminar salvo con keepLive (el vivo ya esta arriba).
+func RunSweepPhase(ctx context.Context, gateway out.MarketDataGateway, candles out.CandleRepository, ingest in.IngestCandlesService, tracked []domain.Symbol, tf domain.Timeframe, workers int, keepLive bool) int {
 	if len(tracked) == 0 {
-		return
+		return 0
 	}
 
 	withData, err := candles.SymbolsWithData(ctx, tf)
@@ -142,14 +143,17 @@ func RunSweepPhase(ctx context.Context, gateway out.MarketDataGateway, candles o
 		withData = map[string]struct{}{}
 	}
 	uncovered, covered := phaseJobs(tracked, tf, withData)
-	runPhase(ctx, gateway, candles, ingest, uncovered, covered, tf, workers)
+	saved := runPhase(ctx, gateway, candles, ingest, uncovered, covered, tf, workers)
 
-	gateway.ResetLiveConnections()
+	if !keepLive {
+		gateway.ResetLiveConnections()
+	}
+	return saved
 }
 
 // RunSweep conserva el comportamiento original de barrer D1 y H1 seguidos
 // (los llamadores que no necesitan intercalar calculos entre fases).
 func RunSweep(ctx context.Context, gateway out.MarketDataGateway, candles out.CandleRepository, ingest in.IngestCandlesService, tracked []domain.Symbol, workers int) {
-	RunSweepPhase(ctx, gateway, candles, ingest, tracked, domain.D1, workers)
-	RunSweepPhase(ctx, gateway, candles, ingest, tracked, domain.H1, workers)
+	RunSweepPhase(ctx, gateway, candles, ingest, tracked, domain.D1, workers, false)
+	RunSweepPhase(ctx, gateway, candles, ingest, tracked, domain.H1, workers, false)
 }

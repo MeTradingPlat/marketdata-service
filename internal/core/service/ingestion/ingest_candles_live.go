@@ -10,7 +10,8 @@ import (
 
 // StreamLive arranca la unica suscripcion M1 del simbolo desde el ultimo
 // watermark guardado -- retoma exactamente donde quedo el ultimo dato (sin
-// watermark todavia, el gateway pide profundidad maxima) en vez de un
+// watermark todavia, el gateway arranca en now - LIVE_START_WINDOW_HOURS y no
+// escribe watermark) en vez de un
 // Backfill(M1) puntual seguido de un StreamLive en vivo aparte: esa
 // secuencia (desuscribir y resuscribir la misma clave casi al mismo tiempo)
 // dejaba el streaming mudo para siempre sin ningun error. SubscribeLiveCandles
