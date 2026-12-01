@@ -20,13 +20,28 @@ func (s *wsSession) handleSubscribe(ctx context.Context, symbol, timeframe strin
 		s.sendJSON(dto.CandleControlMessage{Type: "error", Symbol: symbol, Timeframe: timeframe, Message: "simbolo invalido"})
 		return
 	}
-	if s.alreadySubscribed(symbol, timeframe) {
-		return
-	}
-
 	tf := domain.Timeframe(timeframe)
 	if !tf.Valid() {
 		s.sendJSON(dto.CandleControlMessage{Type: "error", Symbol: symbol, Timeframe: timeframe, Message: "timeframe no soportado todavia"})
+		return
+	}
+
+	// Re-suscripcion de un par que ESTA sesion ya tiene en vivo: el cliente
+	// lo vuelve a pedir cuando un segundo consumidor se engancha al mismo
+	// symbol:timeframe (ej. el grafico regresando a una temporalidad que ya
+	// tenia abierta: M1 -> M5 -> M1). El hub NO se toca -- seedAndSubscribe
+	// duplicaria su refCount y el worker quedaria sin apagar cuando el
+	// ultimo suscriptor se vaya -- pero el historial SI se reenvia: el
+	// "history" original ya lo consumio el primer suscriptor, y sin esto el
+	// segundo se quedaba sin ninguna barra historica, armando el grafico
+	// solo con los ticks en vivo (vacio en un simbolo que no opera).
+	if s.alreadySubscribed(symbol, timeframe) {
+		candles, err := s.getCandles.GetCandles(ctx, symbol, tf, bars, nil)
+		if err != nil {
+			s.sendJSON(dto.CandleControlMessage{Type: "error", Symbol: symbol, Timeframe: timeframe, Message: "no se pudo cargar el historial"})
+			return
+		}
+		s.sendJSON(dto.CandleHistoryMessage{Type: "history", Symbol: symbol, Timeframe: timeframe, Bars: s.buildHistoryBars(ctx, symbol, tf, candles, closedOnly)})
 		return
 	}
 
@@ -74,6 +89,25 @@ func (s *wsSession) handleSubscribeBatch(ctx context.Context, symbols []string, 
 	}
 }
 
+// buildHistoryBars arma el historial de un symbol:timeframe a partir de las
+// velas ya guardadas, agregando al final la vela en formacion que trae
+// GetCurrentCandle (el consumidor no espera un mensaje aparte para tenerla).
+func (s *wsSession) buildHistoryBars(ctx context.Context, symbol string, tf domain.Timeframe, candles []domain.Candle, closedOnly bool) []dto.CandleBar {
+	var lastTime int64
+	if len(candles) > 0 {
+		lastTime = candles[len(candles)-1].Timestamp.Unix()
+	}
+	bars := toBars(candles)
+	if s.current == nil || closedOnly {
+		return bars
+	}
+	seed, err := s.current.GetCurrentCandle(ctx, symbol, tf)
+	if err != nil || seed == nil || seed.Time < lastTime {
+		return bars
+	}
+	return append(bars, *seed)
+}
+
 func (s *wsSession) alreadySubscribed(symbol, timeframe string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -87,22 +121,10 @@ func (s *wsSession) alreadySubscribed(symbol, timeframe string) bool {
 // compartido -- ultimo paso comun entre una suscripcion individual y una
 // en lote.
 func (s *wsSession) seedAndSubscribe(ctx context.Context, symbol, timeframe string, tf domain.Timeframe, candles []domain.Candle, closedOnly bool) {
+	bars := s.buildHistoryBars(ctx, symbol, tf, candles, closedOnly)
 	var lastTime int64
-	if len(candles) > 0 {
-		lastTime = candles[len(candles)-1].Timestamp.Unix()
-	}
-
-	bars := toBars(candles)
-	var seed *dto.CandleBar
-	if s.current != nil && !closedOnly {
-		var err error
-		seed, err = s.current.GetCurrentCandle(ctx, symbol, tf)
-		if err != nil {
-			seed = nil
-		}
-	}
-	if seed != nil && seed.Time >= lastTime {
-		bars = append(bars, *seed)
+	if len(bars) > 0 {
+		lastTime = bars[len(bars)-1].Time
 	}
 	s.sendJSON(dto.CandleHistoryMessage{Type: "history", Symbol: symbol, Timeframe: timeframe, Bars: bars})
 
@@ -136,6 +158,20 @@ func (s *wsSession) seedAndSubscribe(ctx context.Context, symbol, timeframe stri
 		// un mapa nil y tumbaba el proceso entero con un panic (confirmado
 		// en CI 2026-09-16). Nadie va a llamar a este cancel() -- se hace
 		// aca para no dejar el worker compartido del hub huerfano.
+		s.mu.Unlock()
+		cancel()
+		return
+	}
+	// Ya hay un forward vivo para el par: otro handleSubscribe de la MISMA
+	// sesion corrio en paralelo (dos consumidores del cliente pidiendo el
+	// mismo symbol:timeframe a la vez -- el ticker de precio y el grafico
+	// abren M1 juntos) y se registro primero. El historial ya se mando
+	// arriba, asi que este segundo registro solo duplicaria la entrega de
+	// cada vela; se suelta el que acaba de crearse. Antes esta linea
+	// sobrescribia el cancel anterior sin llamarlo, y el refCount del hub
+	// quedaba en 2 con un solo cancel alcanzable: el worker de agregacion
+	// no se apagaba nunca y cada vela llegaba dos veces.
+	if _, exists := s.subs[symbol+":"+timeframe]; exists {
 		s.mu.Unlock()
 		cancel()
 		return
