@@ -24,7 +24,7 @@ func previousPostMarketWindows(before time.Time, days int, loc *time.Location) [
 		h := domain.NYSESessionHoursFor(d)
 		windows = append(windows, postMarketWindow{
 			start:     h.PreOpen,
-			postStart: h.Close,
+			postStart: h.PostOpen,
 			end:       h.PostEnd,
 		})
 	}

@@ -248,3 +248,54 @@ func TestRecordClosedCandle_EarlyCloseAndOutsideSession(t *testing.T) {
 		t.Fatalf("LastClose = (%v, %d, %v), want (118, 500, true)", price, vol, ok)
 	}
 }
+
+func TestRecordClosedCandle_CloseAuctionCountsAsRegular(t *testing.T) {
+	loc, _ := time.LoadLocation("America/New_York")
+	tracker := NewSnapshotTracker()
+
+	tracker.RecordClosedCandle(domain.Candle{
+		Symbol: "AAPL", Timestamp: time.Date(2026, 11, 30, 15, 59, 0, 0, loc),
+		Open: 10, High: 10.5, Low: 9.5, Close: 10, Volume: 100,
+	})
+	tracker.RecordClosedCandle(domain.Candle{
+		Symbol: "AAPL", Timestamp: time.Date(2026, 11, 30, 16, 0, 0, 0, loc),
+		Open: 10, High: 11.5, Low: 9, Close: 11, Volume: 5000,
+	})
+	tracker.RecordClosedCandle(domain.Candle{
+		Symbol: "AAPL", Timestamp: time.Date(2026, 11, 30, 16, 1, 0, 0, loc),
+		Open: 12, High: 20, Low: 1, Close: 12, Volume: 7,
+	})
+
+	snap, ok := tracker.Snapshot("AAPL")
+	if !ok {
+		t.Fatal("expected snapshot for AAPL")
+	}
+	if snap.High != 11.5 || snap.Low != 9 {
+		t.Fatalf("expected regular range to include the 16:00 auction candle only, got high=%v low=%v", snap.High, snap.Low)
+	}
+	if snap.DayVolume != 5100 || snap.PostMarketVolume != 7 || snap.PostMarketClose != 12 {
+		t.Fatalf("unexpected close auction snapshot: %+v", snap)
+	}
+}
+
+func TestRecordClosedCandle_EarlyCloseAuctionCountsAsRegular(t *testing.T) {
+	loc, _ := time.LoadLocation("America/New_York")
+	tracker := NewSnapshotTracker()
+
+	tracker.RecordClosedCandle(domain.Candle{
+		Symbol: "AAPL", Timestamp: time.Date(2026, 11, 27, 13, 0, 0, 0, loc),
+		Close: 11, Volume: 3000,
+	})
+	tracker.RecordClosedCandle(domain.Candle{
+		Symbol: "AAPL", Timestamp: time.Date(2026, 11, 27, 13, 1, 0, 0, loc),
+		Close: 12, Volume: 5,
+	})
+
+	snap, ok := tracker.Snapshot("AAPL")
+	if !ok {
+		t.Fatal("expected snapshot for AAPL")
+	}
+	if snap.DayVolume != 3000 || snap.PostMarketVolume != 5 || snap.PostMarketClose != 12 {
+		t.Fatalf("unexpected early close auction snapshot: %+v", snap)
+	}
+}

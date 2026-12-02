@@ -6,10 +6,10 @@ import (
 	"github.com/MeTradingPlat/marketdata-service/internal/core/domain"
 )
 
-func (t *SnapshotTracker) applyClosedCandleLocked(c domain.Candle, marketOpen, marketClose time.Time) {
+func (t *SnapshotTracker) applyClosedCandleLocked(c domain.Candle, marketOpen, postOpen time.Time) {
 	snap := t.data[c.Symbol]
 	snap.Symbol = c.Symbol
-	inRegular := !c.Timestamp.Before(marketOpen) && c.Timestamp.Before(marketClose)
+	inRegular := !c.Timestamp.Before(marketOpen) && c.Timestamp.Before(postOpen)
 	if inRegular {
 		applyRegularRange(&snap, c)
 	}
@@ -17,7 +17,7 @@ func (t *SnapshotTracker) applyClosedCandleLocked(c domain.Candle, marketOpen, m
 		t.data[c.Symbol] = snap
 		return
 	}
-	t.applySessionCandleLocked(&snap, c, marketOpen, marketClose)
+	t.applySessionCandleLocked(&snap, c, marketOpen, postOpen)
 	t.data[c.Symbol] = snap
 }
 
@@ -30,7 +30,7 @@ func applyRegularRange(snap *domain.IntradaySnapshot, c domain.Candle) {
 	}
 }
 
-func (t *SnapshotTracker) applySessionCandleLocked(snap *domain.IntradaySnapshot, c domain.Candle, marketOpen, marketClose time.Time) {
+func (t *SnapshotTracker) applySessionCandleLocked(snap *domain.IntradaySnapshot, c domain.Candle, marketOpen, postOpen time.Time) {
 	min := minuteKey(c.Timestamp)
 	delta := t.minutes.record(c.Symbol, min, c.Volume)
 	if c.Timestamp.Before(marketOpen) {
@@ -40,7 +40,7 @@ func (t *SnapshotTracker) applySessionCandleLocked(snap *domain.IntradaySnapshot
 		}
 		return
 	}
-	if c.Timestamp.Before(marketClose) {
+	if c.Timestamp.Before(postOpen) {
 		snap.DayVolume += delta
 		if snap.Open == 0 || t.isOldestUncountedRegular(c.Symbol, min, snap.CountedThrough, marketOpen) {
 			snap.Open = c.Open

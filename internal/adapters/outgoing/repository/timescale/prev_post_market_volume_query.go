@@ -7,7 +7,7 @@ import (
 )
 
 // previousPostMarketVolumeWindowSQL suma el volumen M1 de la sesion post-
-// market [16:00 ET, 20:00 ET) dentro de la jornada [04:00 ET, 20:00 ET) de UN
+// market [cierre + 1 min, fin del post) dentro de la jornada [04:00 ET, 20:00 ET) de UN
 // dia especifico -- any_rows distingue "el simbolo no opero ese
 // dia" (0 filas, hay que seguir buscando dias atras) de "opero pero sin
 // volumen post-market real" (post_vol=0 es un dato valido, no ausencia).
@@ -61,8 +61,8 @@ func (r *CandleRepository) GetPreviousPostMarketVolumeBatch(ctx context.Context,
 	return result, nil
 }
 
-func (r *CandleRepository) queryPreviousPostMarketVolumeWindow(ctx context.Context, batch []string, marketClose, dayStart, dayEnd time.Time, result map[string]int64, resolved map[string]struct{}) error {
-	rows, err := r.snapshotPool.Query(ctx, previousPostMarketVolumeWindowSQL, batch, marketClose, dayStart, dayEnd)
+func (r *CandleRepository) queryPreviousPostMarketVolumeWindow(ctx context.Context, batch []string, postOpen, dayStart, dayEnd time.Time, result map[string]int64, resolved map[string]struct{}) error {
+	rows, err := r.snapshotPool.Query(ctx, previousPostMarketVolumeWindowSQL, batch, postOpen, dayStart, dayEnd)
 	if err != nil {
 		return err
 	}

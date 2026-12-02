@@ -40,7 +40,7 @@ func mergeFormingCandleAt(snap *domain.IntradaySnapshot, current domain.Candle, 
 	case current.Timestamp.Before(hours.Open):
 		snap.PreMarketVolume += current.Volume
 		snap.PreMarketClose = current.Close
-	case current.Timestamp.Before(hours.Close):
+	case current.Timestamp.Before(hours.PostOpen):
 		if snap.Open == 0 {
 			snap.Open = current.Open
 		}

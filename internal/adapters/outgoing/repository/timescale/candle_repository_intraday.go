@@ -35,7 +35,7 @@ func (r *CandleRepository) GetIntradaySessions(ctx context.Context, symbol strin
 	snap := domain.IntradaySnapshot{Symbol: symbol}
 	var open, high, low, preClose, postClose *float64
 	var countedThrough *time.Time
-	err = r.pool.QueryRow(ctx, intradaySessionsSQL, symbol, hours.PreOpen, hours.PostEnd, hours.Open, hours.Close).Scan(
+	err = r.pool.QueryRow(ctx, intradaySessionsSQL, symbol, hours.PreOpen, hours.PostEnd, hours.Open, hours.PostOpen).Scan(
 		&open, &high, &low, &snap.DayVolume,
 		&snap.PreMarketVolume, &preClose,
 		&snap.PostMarketVolume, &postClose,
@@ -82,14 +82,14 @@ func (r *CandleRepository) GetIntradaySessionsBatch(ctx context.Context, symbols
 	hours := domain.NYSESessionHoursFor(nowET)
 
 	for _, batch := range chunkSymbols(symbols, universeBatchChunkSize) {
-		if err := r.queryIntradaySessionsBatch(ctx, batch, hours.PreOpen, hours.PostEnd, hours.Open, hours.Close, result); err != nil {
+		if err := r.queryIntradaySessionsBatch(ctx, batch, hours.PreOpen, hours.PostEnd, hours.Open, hours.PostOpen, result); err != nil {
 			return nil, err
 		}
 	}
 	return result, nil
 }
 
-func (r *CandleRepository) queryIntradaySessionsBatch(ctx context.Context, symbols []string, dayStart, dayEnd, marketOpen, marketClose time.Time, result map[string]domain.IntradaySnapshot) error {
+func (r *CandleRepository) queryIntradaySessionsBatch(ctx context.Context, symbols []string, dayStart, dayEnd, marketOpen, postOpen time.Time, result map[string]domain.IntradaySnapshot) error {
 	query := `
 		SELECT
 			s.symbol,
@@ -106,7 +106,7 @@ func (r *CandleRepository) queryIntradaySessionsBatch(ctx context.Context, symbo
 		WHERE s.symbol = ANY($1) AND c.timeframe = 'M1' AND c.ts >= $2 AND c.ts < $3
 		GROUP BY s.symbol
 	`
-	rows, err := r.snapshotPool.Query(ctx, query, symbols, dayStart, dayEnd, marketOpen, marketClose)
+	rows, err := r.snapshotPool.Query(ctx, query, symbols, dayStart, dayEnd, marketOpen, postOpen)
 	if err != nil {
 		return fmt.Errorf("querying intraday sessions batch for %d symbols: %w", len(symbols), err)
 	}

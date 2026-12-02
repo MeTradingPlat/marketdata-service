@@ -44,6 +44,32 @@ func TestMergeFormingCandleAt(t *testing.T) {
 			wantDayVol: 300,
 			wantHigh:   120,
 		},
+		{
+			name:       "normal day 16:00 goes to regular",
+			now:        time.Date(2026, 11, 30, 16, 0, 0, 0, loc),
+			candle:     domain.Candle{Timestamp: time.Date(2026, 11, 30, 16, 0, 0, 0, loc), Open: 100, High: 120, Low: 99, Close: 112, Volume: 500},
+			wantDayVol: 500,
+			wantHigh:   120,
+		},
+		{
+			name:        "normal day 16:01 goes to post",
+			now:         time.Date(2026, 11, 30, 16, 1, 0, 0, loc),
+			candle:      domain.Candle{Timestamp: time.Date(2026, 11, 30, 16, 1, 0, 0, loc), High: 120, Close: 112, Volume: 7},
+			wantPostVol: 7,
+		},
+		{
+			name:        "early close 13:01 goes to post",
+			now:         time.Date(2026, 11, 27, 13, 1, 0, 0, loc),
+			candle:      domain.Candle{Timestamp: time.Date(2026, 11, 27, 13, 1, 0, 0, loc), High: 120, Close: 112, Volume: 5},
+			wantPostVol: 5,
+		},
+		{
+			name:       "early close 13:00 goes to regular",
+			now:        time.Date(2026, 11, 27, 13, 0, 0, 0, loc),
+			candle:     domain.Candle{Timestamp: time.Date(2026, 11, 27, 13, 0, 0, 0, loc), Open: 100, High: 120, Low: 99, Close: 112, Volume: 500},
+			wantDayVol: 500,
+			wantHigh:   120,
+		},
 	}
 
 	for _, tt := range tests {

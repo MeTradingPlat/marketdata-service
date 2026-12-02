@@ -46,7 +46,7 @@ func (t *SnapshotTracker) RecordClosedCandle(c domain.Candle) {
 	if c.Timestamp.Before(hours.PreOpen) || !c.Timestamp.Before(hours.PostEnd) {
 		return
 	}
-	t.applyClosedCandleLocked(c, hours.Open, hours.Close)
+	t.applyClosedCandleLocked(c, hours.Open, hours.PostOpen)
 }
 
 func (t *SnapshotTracker) updateLastCloseLocked(c domain.Candle) {
