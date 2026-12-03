@@ -57,6 +57,7 @@ func main() {
 		profileShares out.ProfileSharesGateway,
 		dayVolumeGateway out.DayVolumeGateway,
 		dayVolumeRepo out.DayVolumeRepository,
+		sessionVolumeRepo out.SessionVolumeRepository,
 		dayVolumeTracker *intraday.DayVolumeTracker,
 		discoveryClient *discovery.Client,
 		e *echo.Echo,
@@ -121,7 +122,7 @@ func main() {
 		// reconciler (que lo consulta antes de reintentar un simbolo nunca
 		// intentado) -- ver shouldSkipReconcileRetry.
 		var liveRolloutDone atomic.Bool
-		StartUniverseCycle(ctx, cfg, gateway, symbols, candleRepo, fundamentalsRepo, volumeProfiles, ingest, edgar, insiders, finra, profileShares, backfilling, snapshotTracker, fundamentalsCache, symbolsCache, &liveRolloutDone, pool)
+		StartUniverseCycle(ctx, cfg, gateway, symbols, candleRepo, sessionVolumeRepo, fundamentalsRepo, volumeProfiles, ingest, edgar, insiders, finra, profileShares, backfilling, snapshotTracker, fundamentalsCache, symbolsCache, &liveRolloutDone, pool)
 		StartLiveReconcileLoop(ctx, ingest, gateway, pool, symbols, candleRepo, &liveRolloutDone)
 		// StartSnapshotReconcileLoop (reconciliar el tracker contra Postgres
 		// cada 20 min con un ARRAY_AGG sobre el M1 del dia entero) se quita a
@@ -138,7 +139,7 @@ func main() {
 		StartSaveRetryLoop(ctx, ingest)
 		StartRecentCacheEvictLoop(ctx, recentCache)
 		StartTradingStatusLoop(ctx, gateway, symbols, fundamentalsRepo, fundamentalsCache)
-		StartDayVolumeRefreshLoop(ctx, dayVolumeGateway, dayVolumeRepo, symbols, dayVolumeTracker)
+		StartDayVolumeRefreshLoop(ctx, dayVolumeGateway, dayVolumeRepo, sessionVolumeRepo, symbols, dayVolumeTracker)
 		StartDayVolumeExtendedLoop(ctx, dayVolumeGateway, symbols, dayVolumeTracker)
 		StartBeneficialOwnersLoop(ctx, beneficialOwners, fundamentalsRepo, fundamentalsCache)
 		StartSessionResetLoop(ctx, cfg, oauth)

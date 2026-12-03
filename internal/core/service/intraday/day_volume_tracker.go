@@ -29,6 +29,8 @@ type DayVolumeTracker struct {
 	// mecanismo que extended (se pisa solo mientras no es post-market, ver
 	// day_volume_extended_loop.go), reemplaza la foto puntual de regularEnd.
 	extendedBaseline map[string]int64
+	sessionPre       map[string]int64
+	sessionPost      map[string]int64
 }
 
 func NewDayVolumeTracker() *DayVolumeTracker {
@@ -38,6 +40,8 @@ func NewDayVolumeTracker() *DayVolumeTracker {
 		regularEnd:       make(map[string]int64),
 		extended:         make(map[string]int64),
 		extendedBaseline: make(map[string]int64),
+		sessionPre:       make(map[string]int64),
+		sessionPost:      make(map[string]int64),
 	}
 }
 

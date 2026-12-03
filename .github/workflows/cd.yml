@@ -253,6 +253,14 @@ jobs:
             fi
           done
 
+      - name: Verify session_volumes table exists
+        run: |
+          count=$(docker exec postgres-marketdata psql -U user_marketdata -d marketdata_db -At -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name='session_volumes';")
+          if [ "$count" != "1" ]; then
+            echo "::error::Missing session_volumes table"
+            exit 1
+          fi
+
       - name: Infrastructure Diagnosis & Cleanup
         run: |
           echo "--- DISK SPACE CHECK ---"

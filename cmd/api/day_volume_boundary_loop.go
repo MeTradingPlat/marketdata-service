@@ -17,7 +17,7 @@ type boundaryKey struct {
 	kind intraday.DayBoundary
 }
 
-func StartDayVolumeBoundaryLoop(ctx context.Context, gateway out.DayVolumeGateway, repo out.DayVolumeRepository, symbols out.SymbolRepository, tracker *intraday.DayVolumeTracker) {
+func StartDayVolumeBoundaryLoop(ctx context.Context, gateway out.DayVolumeGateway, repo out.DayVolumeRepository, sessionVolumes out.SessionVolumeRepository, symbols out.SymbolRepository, tracker *intraday.DayVolumeTracker) {
 	go func() {
 		captured := map[boundaryKey]bool{}
 		ticker := time.NewTicker(dayBoundaryCheckInterval)
@@ -33,6 +33,10 @@ func StartDayVolumeBoundaryLoop(ctx context.Context, gateway out.DayVolumeGatewa
 					continue
 				}
 				captured[key] = true
+				if kind == intraday.PostMarketEnd {
+					captureSessionVolumes(ctx, sessionVolumes, symbols, tracker)
+					continue
+				}
 				captureDayBoundary(ctx, gateway, repo, symbols, tracker, kind)
 			}
 		}
@@ -41,7 +45,7 @@ func StartDayVolumeBoundaryLoop(ctx context.Context, gateway out.DayVolumeGatewa
 
 func dueDayBoundary(now time.Time) (intraday.DayBoundary, bool) {
 	et := now.In(easternTime())
-	if et.Weekday() == time.Saturday || et.Weekday() == time.Sunday {
+	if et.Weekday() == time.Saturday || et.Weekday() == time.Sunday || domain.IsNYSEHoliday(et) {
 		return 0, false
 	}
 	hours := domain.NYSESessionHoursFor(et)
@@ -49,11 +53,15 @@ func dueDayBoundary(now time.Time) (intraday.DayBoundary, bool) {
 	preEndStop := hours.Open.Add(-2 * time.Minute)
 	regEndStart := hours.Close.Add(time.Minute)
 	regEndStop := hours.Close.Add(4 * time.Minute)
+	postEndStart := hours.PostEnd.Add(-4 * time.Minute)
+	postEndStop := hours.PostEnd.Add(-2 * time.Minute)
 	switch {
 	case !et.Before(preEndStart) && et.Before(preEndStop):
 		return intraday.PreMarketEnd, true
 	case !et.Before(regEndStart) && et.Before(regEndStop):
 		return intraday.RegularEnd, true
+	case !et.Before(postEndStart) && et.Before(postEndStop):
+		return intraday.PostMarketEnd, true
 	}
 	return 0, false
 }
@@ -91,11 +99,7 @@ func captureDayBoundary(ctx context.Context, gateway out.DayVolumeGateway, repo 
 }
 
 func easternTime() *time.Location {
-	loc, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		return time.FixedZone("EST", -5*3600)
-	}
-	return loc
+	return domain.NewYorkLocation()
 }
 
 func isBoundaryCaptureTooLate(kind intraday.DayBoundary, now time.Time) bool {

@@ -28,6 +28,15 @@ func TestDueDayBoundary(t *testing.T) {
 		"weekend":                      {at(26, 9, 29, 0), 0, false},
 		"early close regular end":      {time.Date(2026, 11, 27, 13, 1, 0, 0, loc), intraday.RegularEnd, true},
 		"early close 16:01 ignored":    {time.Date(2026, 11, 27, 16, 1, 0, 0, loc), 0, false},
+		"before the post end":          {at(23, 19, 55, 0), 0, false},
+		"start of post end":            {at(23, 19, 56, 0), intraday.PostMarketEnd, true},
+		"end of post end window":       {at(23, 19, 57, 59), intraday.PostMarketEnd, true},
+		"after the post end window":    {at(23, 19, 58, 0), 0, false},
+		"early close post end":         {time.Date(2026, 11, 27, 16, 56, 0, 0, loc), intraday.PostMarketEnd, true},
+		"early close after post end":   {time.Date(2026, 11, 27, 16, 58, 0, 0, loc), 0, false},
+		"thanksgiving pre-market end":  {time.Date(2026, 11, 26, 9, 26, 0, 0, loc), 0, false},
+		"thanksgiving regular end":     {time.Date(2026, 11, 26, 16, 1, 0, 0, loc), 0, false},
+		"thanksgiving post end":        {time.Date(2026, 11, 26, 19, 56, 0, 0, loc), 0, false},
 	}
 	for name, tc := range cases {
 		kind, due := dueDayBoundary(tc.when)

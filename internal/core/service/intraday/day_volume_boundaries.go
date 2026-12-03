@@ -7,6 +7,7 @@ type DayBoundary int
 const (
 	PreMarketEnd DayBoundary = iota
 	RegularEnd
+	PostMarketEnd
 )
 
 func (t *DayVolumeTracker) SetBoundary(day time.Time, kind DayBoundary, volumes map[string]int64) {
@@ -43,4 +44,6 @@ func (t *DayVolumeTracker) resetForDayLocked(day time.Time) {
 	t.regularEnd = make(map[string]int64)
 	t.extended = make(map[string]int64)
 	t.extendedBaseline = make(map[string]int64)
+	t.sessionPre = make(map[string]int64)
+	t.sessionPost = make(map[string]int64)
 }

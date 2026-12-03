@@ -19,9 +19,9 @@ const dayVolumeRefreshInterval = 5 * time.Minute
 // Postgres -- solo mientras el mercado puede estar activo (4am-8pm ET, dias
 // habiles), igual que StartTradingStatusLoop: fuera de esa ventana el
 // volumen no cambia y no vale la pena gastar sesiones DxLink por las dudas.
-func StartDayVolumeRefreshLoop(ctx context.Context, gateway out.DayVolumeGateway, repo out.DayVolumeRepository, symbols out.SymbolRepository, tracker *intraday.DayVolumeTracker) {
-	seedDayVolumesFromDB(ctx, repo, symbols, tracker)
-	StartDayVolumeBoundaryLoop(ctx, gateway, repo, symbols, tracker)
+func StartDayVolumeRefreshLoop(ctx context.Context, gateway out.DayVolumeGateway, repo out.DayVolumeRepository, sessionVolumes out.SessionVolumeRepository, symbols out.SymbolRepository, tracker *intraday.DayVolumeTracker) {
+	seedDayVolumesFromDB(ctx, repo, sessionVolumes, symbols, tracker)
+	StartDayVolumeBoundaryLoop(ctx, gateway, repo, sessionVolumes, symbols, tracker)
 	go func() {
 		ticker := time.NewTicker(dayVolumeRefreshInterval)
 		defer ticker.Stop()
@@ -39,7 +39,7 @@ func StartDayVolumeRefreshLoop(ctx context.Context, gateway out.DayVolumeGateway
 	}()
 }
 
-func seedDayVolumesFromDB(ctx context.Context, repo out.DayVolumeRepository, symbols out.SymbolRepository, tracker *intraday.DayVolumeTracker) {
+func seedDayVolumesFromDB(ctx context.Context, repo out.DayVolumeRepository, sessionVolumes out.SessionVolumeRepository, symbols out.SymbolRepository, tracker *intraday.DayVolumeTracker) {
 	syms, day, err := trackedSymbolsAndDayET(ctx, symbols)
 	if err != nil {
 		log.Error().Err(err).Msg("day volume seed: failed to list tracked symbols")
@@ -57,7 +57,17 @@ func seedDayVolumesFromDB(ctx context.Context, repo out.DayVolumeRepository, sym
 		tracker.SetBoundary(day, intraday.PreMarketEnd, boundaries.PreMarketEnd)
 		tracker.SetBoundary(day, intraday.RegularEnd, boundaries.RegularEnd)
 	}
+	seedSessionVolumesFromDB(ctx, sessionVolumes, syms, day, tracker)
 	log.Info().Int("symbols", len(volumes)).Msg("day volume tracker seeded from db")
+}
+
+func seedSessionVolumesFromDB(ctx context.Context, repo out.SessionVolumeRepository, syms []string, day time.Time, tracker *intraday.DayVolumeTracker) {
+	pre, post, err := repo.GetSessionVolumes(ctx, syms, day)
+	if err != nil {
+		log.Error().Err(err).Msg("day volume seed: failed to load session volumes from db")
+		return
+	}
+	tracker.SetSession(day, pre, post)
 }
 
 func refreshDayVolumes(ctx context.Context, gateway out.DayVolumeGateway, repo out.DayVolumeRepository, symbols out.SymbolRepository, tracker *intraday.DayVolumeTracker) {

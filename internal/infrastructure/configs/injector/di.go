@@ -42,6 +42,7 @@ func BuildContainer() *dig.Container {
 	checkErr(container.Provide(provideFundamentalsRepository))
 	checkErr(container.Provide(provideVolumeProfileRepository))
 	checkErr(container.Provide(provideDayVolumeRepository))
+	checkErr(container.Provide(provideSessionVolumeRepository))
 
 	checkErr(container.Provide(provideDiscoveryClient))
 	checkErr(container.Provide(livecandles.NewBroadcaster[domain.Candle]))
@@ -155,6 +156,10 @@ func provideVolumeProfileRepository(pool *pgxpool.Pool) out.VolumeProfileReposit
 
 func provideDayVolumeRepository(pool *pgxpool.Pool) out.DayVolumeRepository {
 	return timescale.NewDayVolumeRepository(pool)
+}
+
+func provideSessionVolumeRepository(pool *pgxpool.Pool) out.SessionVolumeRepository {
+	return timescale.NewSessionVolumeRepository(pool)
 }
 
 func provideFundamentalsRepository(pool *pgxpool.Pool) out.FundamentalsRepository {

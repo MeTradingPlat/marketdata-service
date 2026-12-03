@@ -305,3 +305,16 @@ CREATE TABLE IF NOT EXISTS day_volumes (
 -- market = volumen actual - regular_end_volume (ver real_session_volumes.go).
 ALTER TABLE day_volumes ADD COLUMN IF NOT EXISTS pre_market_end_volume BIGINT;
 ALTER TABLE day_volumes ADD COLUMN IF NOT EXISTS regular_end_volume BIGINT;
+
+-- session_volumes: pre y post-market consolidados de cada sesion (Trade.dayVolume),
+-- capturados al fin del post y leidos por la API en fase Closed y por el
+-- refresco nocturno de prev_post_market_volume (una fila por simbolo y dia,
+-- a diferencia de day_volumes). 30 dias de retencion.
+CREATE TABLE IF NOT EXISTS session_volumes (
+    symbol_id          INT NOT NULL REFERENCES tracked_symbols(symbol_id),
+    day                DATE NOT NULL,
+    pre_market_volume  BIGINT,
+    post_market_volume BIGINT,
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (symbol_id, day)
+);

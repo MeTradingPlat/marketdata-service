@@ -48,7 +48,7 @@ func TestRefreshPrevPostMarketVolume_UpsertsFoundAndMarksMissingAsAttemptedInOne
 	candles := &fakePrevPostMarketVolumeCandles{volumes: map[string]int64{"AAPL": 6600000}}
 
 	cache := fundamentalscache.NewFundamentalsCache(nil, nil, nil)
-	if err := RefreshPrevPostMarketVolume(context.Background(), candles, fundamentals, cache, time.Now()); err != nil {
+	if err := RefreshPrevPostMarketVolume(context.Background(), candles, &fakeSessionVolumeRepo{}, fundamentals, cache, time.Now()); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -68,7 +68,7 @@ func TestRefreshPrevPostMarketVolume_NoStaleSymbolsSkipsBatchRead(t *testing.T) 
 	candles := &fakePrevPostMarketVolumeCandles{err: errors.New("GetPreviousPostMarketVolumeBatch should not be called")}
 
 	cache := fundamentalscache.NewFundamentalsCache(nil, nil, nil)
-	if err := RefreshPrevPostMarketVolume(context.Background(), candles, fundamentals, cache, time.Now()); err != nil {
+	if err := RefreshPrevPostMarketVolume(context.Background(), candles, &fakeSessionVolumeRepo{}, fundamentals, cache, time.Now()); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -78,7 +78,7 @@ func TestRefreshPrevPostMarketVolume_BatchReadErrorPropagates(t *testing.T) {
 	candles := &fakePrevPostMarketVolumeCandles{err: errors.New("db down")}
 
 	cache := fundamentalscache.NewFundamentalsCache(nil, nil, nil)
-	if err := RefreshPrevPostMarketVolume(context.Background(), candles, fundamentals, cache, time.Now()); err == nil {
+	if err := RefreshPrevPostMarketVolume(context.Background(), candles, &fakeSessionVolumeRepo{}, fundamentals, cache, time.Now()); err == nil {
 		t.Fatal("expected an error when the batch read fails")
 	}
 }

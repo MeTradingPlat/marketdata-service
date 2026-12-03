@@ -74,7 +74,7 @@ func TestSeedDayVolumesFromDB_LoadsIntoTheTrackerBeforeAnyLiveRefresh(t *testing
 	repo := &fakeDayVolumeRepo{seed: map[string]int64{"SPY": 5_468_232}}
 	tracker := intraday.NewDayVolumeTracker()
 
-	seedDayVolumesFromDB(context.Background(), repo, symbols, tracker)
+	seedDayVolumesFromDB(context.Background(), repo, &fakeSessionVolumeRepo{}, symbols, tracker)
 
 	got, ok := tracker.Get("SPY")
 	if !ok || got != 5_468_232 {
@@ -124,7 +124,7 @@ func TestSeedDayVolumesFromDB_AlsoRestoresTheSessionBoundaries(t *testing.T) {
 	}
 	tracker := intraday.NewDayVolumeTracker()
 
-	seedDayVolumesFromDB(context.Background(), repo, symbols, tracker)
+	seedDayVolumesFromDB(context.Background(), repo, &fakeSessionVolumeRepo{}, symbols, tracker)
 
 	pre, okPre := tracker.Boundary("SPY", intraday.PreMarketEnd)
 	regular, okRegular := tracker.Boundary("SPY", intraday.RegularEnd)
