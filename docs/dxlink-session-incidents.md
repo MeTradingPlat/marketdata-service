@@ -763,7 +763,10 @@ Fix:
   (`allocateExcluding`) si lleva >5m sin barra nueva y tiene trade propio
   (DayVolume creciente <=5m), priorizando por volumen del dia descendente,
   con presupuesto 100/tick, corte tras 3 fallos y maximo 3 reparaciones/hora
-  por simbolo.
+  por simbolo. *(Nota 2026-12-08: el traslado de canal se retiró y
+  `live_silent_move.go` fue borrado tras medir solo 22 traslados con velas
+  perdidas de ~190.000 en 5 días hábiles; `HealSilentSymbols` solo repone
+  reparto ausente.)*
 
 ## 2026-11-25: SESSION_RESET cerraba conexiones en vivo y pérdida de buffer al apagar
 
@@ -898,7 +901,9 @@ socket y se ponen a cero al reconectar.
   desaconseja la baja seguida del alta de la misma clave.
 - La reactivación antes no daba de baja; ahora sí, al mover.
 - Antes de desplegar: contar los `healed silent live symbol` con
-  `mode=move_channel` que reciben barras M1 después.
+  `mode=move_channel` que reciben barras M1 después. *(Nota 2026-12-08:
+  traslado retirado tras medir 22 de ~190.000 traslados con velas perdidas
+  en 5 días hábiles; `HealSilentSymbols` ya no mueve de canal.)*
 
 ### Correcciones de la revisión del diff
 

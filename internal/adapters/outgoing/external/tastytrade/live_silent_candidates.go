@@ -3,12 +3,10 @@ package tastytrade
 import "time"
 
 const (
-	silentHealSilenceAfter           = 5 * time.Minute
-	silentHealTradeWindow            = 5 * time.Minute
-	silentHealMaxConsecutiveFailures = 3
-	silentHealMaxPerHour             = 3
-	silentHealRateWindow             = time.Hour
-	silentHealFallbackLookback       = 10 * time.Minute
+	silentHealSilenceAfter = 5 * time.Minute
+	silentHealTradeWindow  = 5 * time.Minute
+	silentHealMaxPerHour   = 3
+	silentHealRateWindow   = time.Hour
 )
 
 func (p *CandlePool) isStaleWithActivity(symbol string, now time.Time) bool {

@@ -36,6 +36,10 @@ func (p *CandlePool) dayVolumeForRank(symbol string) float64 {
 	return *entry.Regular
 }
 
+func (p *CandlePool) isSilentHealCandidate(symbol string, now time.Time) bool {
+	return !p.hasLiveDispatch(symbol) && p.isStaleWithActivity(symbol, now) && p.canRepairSilentSymbol(symbol, now)
+}
+
 func (p *CandlePool) silentHealCandidates(now time.Time, limit int) []string {
 	p.liveMu.Lock()
 	subs := make([]string, 0, len(p.liveSubs))
@@ -48,7 +52,7 @@ func (p *CandlePool) silentHealCandidates(now time.Time, limit int) []string {
 
 	candidates := make([]string, 0, len(subs))
 	for _, sym := range subs {
-		if p.isStaleWithActivity(sym, now) && p.canRepairSilentSymbol(sym, now) {
+		if p.isSilentHealCandidate(sym, now) {
 			candidates = append(candidates, sym)
 		}
 	}

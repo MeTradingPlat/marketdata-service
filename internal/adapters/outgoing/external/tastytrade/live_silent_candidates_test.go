@@ -22,6 +22,9 @@ func TestSilentHealCandidates_IgnoresSiblingWithoutOwnTrade(t *testing.T) {
 		if err := p.SubscribeLive(ctx, sym, now, func(domain.Candle) {}, func(domain.Candle) {}); err != nil {
 			t.Fatalf("SubscribeLive %s: %v", sym, err)
 		}
+		p.dispatchMu.Lock()
+		delete(p.dispatch, candleKey(sym, domain.M1))
+		p.dispatchMu.Unlock()
 	}
 	p.noteNewBar("MUTE", now.Add(-6*time.Minute), now.Add(-6*time.Minute))
 	p.noteNewBar("ACTV", now.Add(-30*time.Second), now.Add(-30*time.Second))

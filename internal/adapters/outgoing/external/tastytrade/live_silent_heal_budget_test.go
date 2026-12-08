@@ -2,7 +2,6 @@ package tastytrade
 
 import (
 	"context"
-	"fmt"
 	"testing"
 	"time"
 
@@ -24,23 +23,26 @@ func TestHealSilentSymbols_Budget(t *testing.T) {
 		if err := p.SubscribeLive(ctx, sym, now, func(domain.Candle) {}, func(domain.Candle) {}); err != nil {
 			t.Fatalf("SubscribeLive %s: %v", sym, err)
 		}
+		p.dispatchMu.Lock()
+		delete(p.dispatch, candleKey(sym, domain.M1))
+		p.dispatchMu.Unlock()
 		p.noteNewBar(sym, now.Add(-6*time.Minute), now.Add(-6*time.Minute))
 		p.noteTrade(sym, now.Add(-1*time.Minute))
 	}
 	oldCh := p.liveChannelFor("A")
-	for i := 0; i < channelCapacity; i++ {
-		oldCh.occupy(fmt.Sprintf("F%03d", i))
-	}
 	if got := p.HealSilentSymbols(ctx, now, 2); got != 2 {
 		t.Fatalf("expected 2 healed within budget, got %d", got)
 	}
-	moved := 0
+	restored := 0
 	for _, sym := range []string{"A", "B", "C", "D"} {
+		if p.hasLiveDispatch(sym) {
+			restored++
+		}
 		if p.liveChannelFor(sym) != oldCh {
-			moved++
+			t.Fatalf("expected %s to stay on original channel", sym)
 		}
 	}
-	if moved != 2 {
-		t.Fatalf("expected 2 moved symbols, got %d", moved)
+	if restored != 2 {
+		t.Fatalf("expected 2 symbols with restored dispatch, got %d", restored)
 	}
 }

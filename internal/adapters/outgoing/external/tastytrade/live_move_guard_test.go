@@ -37,9 +37,6 @@ func TestMoveLiveSymbolChannel_AlreadyMovingAndReusable(t *testing.T) {
 	if ok, failed := p.reviveSilentSymbol(ctx, "NVDA", now); ok || failed || p.pendingRevive["NVDA"].attempts != 0 {
 		t.Fatalf("reviveSilentSymbol = (%v, %v), attempts=%d", ok, failed, p.pendingRevive["NVDA"].attempts)
 	}
-	if ok, err := p.moveSilentSymbolChannel(ctx, "NVDA", oldCh, now); ok || err != nil || len(p.silentHealHistory["NVDA"]) != 0 {
-		t.Fatalf("moveSilentSymbolChannel = (%v, %v), history=%d", ok, err, len(p.silentHealHistory["NVDA"]))
-	}
 	p.movingSymbols.Delete("NVDA")
 
 	if _, err := p.moveLiveSymbolChannel(ctx, "NVDA", oldCh, now, 99, now); !errors.Is(err, context.Canceled) {
