@@ -6,14 +6,21 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"time"
+
+	"github.com/rs/zerolog/log"
+	"golang.org/x/sync/singleflight"
 )
+
+const quoteTokenRefreshTimeout = 30 * time.Second
 
 type QuoteToken struct {
 	oauth *OAuth
 
-	mu        sync.RWMutex
-	token     string
-	dxlinkURL string
+	mu           sync.RWMutex
+	token        string
+	dxlinkURL    string
+	refreshGroup singleflight.Group
 }
 
 func NewQuoteToken(oauth *OAuth) *QuoteToken {
@@ -43,6 +50,44 @@ type quoteTokenResponse struct {
 // servicio Java esta logica estaba repetida por metodo, aca vive en un
 // solo lugar.
 func (q *QuoteToken) Refresh(ctx context.Context) error {
+	return q.refreshShared(ctx, "")
+}
+
+func (q *QuoteToken) RefreshIfToken(ctx context.Context, failedToken string) error {
+	return q.refreshShared(ctx, failedToken)
+}
+
+func (q *QuoteToken) isTokenAlreadyRotated(failedToken string) bool {
+	if failedToken == "" {
+		return false
+	}
+	q.mu.RLock()
+	current := q.token
+	q.mu.RUnlock()
+	return current != "" && current != failedToken
+}
+
+func (q *QuoteToken) refreshShared(ctx context.Context, failedToken string) error {
+	if q.isTokenAlreadyRotated(failedToken) {
+		return nil
+	}
+	ch := q.refreshGroup.DoChan("refresh", func() (interface{}, error) {
+		if q.isTokenAlreadyRotated(failedToken) {
+			return nil, nil
+		}
+		rctx, cancel := context.WithTimeout(context.Background(), quoteTokenRefreshTimeout)
+		defer cancel()
+		return nil, q.refresh(rctx)
+	})
+	select {
+	case res := <-ch:
+		return res.Err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (q *QuoteToken) refresh(ctx context.Context) error {
 	if q.oauth.AccessToken() == "" {
 		if _, err := q.oauth.RefreshAccessToken(ctx); err != nil {
 			return err
@@ -66,9 +111,11 @@ func (q *QuoteToken) Refresh(ctx context.Context) error {
 	}
 
 	q.mu.Lock()
+	changed := q.token != resp.Data.Token
 	q.token = resp.Data.Token
 	q.dxlinkURL = resp.Data.DxlinkURL
 	q.mu.Unlock()
+	log.Info().Bool("changed", changed).Msg("api quote token refreshed")
 	return nil
 }
 

@@ -13,6 +13,9 @@ func (c *DxLinkConn) handleUnauthorizedError(ctx context.Context, env inboundEnv
 	if strings.Contains(env.Message, "sessions") {
 		c.markSessionSaturated()
 	}
+	if strings.Contains(strings.ToLower(env.Message), "token") {
+		c.tokenExpired.Store(true)
+	}
 	c.noteCloseReason(fmt.Sprintf("server_error: UNAUTHORIZED: %s", env.Message))
 	c.retireAndReconnect(ctx)
 }

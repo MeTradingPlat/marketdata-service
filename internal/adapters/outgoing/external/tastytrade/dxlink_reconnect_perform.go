@@ -11,6 +11,13 @@ func (c *DxLinkConn) performReconnect(ctx context.Context) error {
 	if c.Connected() {
 		return nil
 	}
+	if c.tokenExpired.Load() && c.onTokenRefresh != nil {
+		failedToken, _ := c.lastAuthToken.Load().(string)
+		if err := c.onTokenRefresh(ctx, failedToken); err != nil {
+			return err
+		}
+		c.tokenExpired.Store(false)
+	}
 	// Sesiones huerfanas saturando el limite: cerrarlas via REST (logout +
 	// refresh del token) antes del handshake -- si el logout falla se
 	// reintenta igual: el backoff a 5 min y las sesiones que expiran solas

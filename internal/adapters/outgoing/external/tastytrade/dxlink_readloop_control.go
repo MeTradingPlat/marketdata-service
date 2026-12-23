@@ -3,7 +3,9 @@ package tastytrade
 import "github.com/rs/zerolog/log"
 
 func (c *DxLinkConn) handleSetupMessage() {
-	if err := c.send(authMessage{Type: "AUTH", Channel: 0, Token: c.tokenFunc()}); err != nil {
+	token := c.tokenFunc()
+	c.lastAuthToken.Store(token)
+	if err := c.send(authMessage{Type: "AUTH", Channel: 0, Token: token}); err != nil {
 		log.Error().Err(err).Int64("connID", c.id).Msg("dxlink: failed to send AUTH")
 	}
 }

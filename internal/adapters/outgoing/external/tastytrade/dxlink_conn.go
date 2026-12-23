@@ -72,6 +72,9 @@ type DxLinkConn struct {
 	sessionSaturated atomic.Bool
 
 	onSessionReset func(ctx context.Context) error
+	onTokenRefresh func(ctx context.Context, failedToken string) error
+	tokenExpired   atomic.Bool
+	lastAuthToken  atomic.Value
 
 	// onSessionSaturated/waitForSessionCooldown: el lado compartido del
 	// mismo problema que sessionSaturated -- ver session_breaker.go. Se
@@ -157,6 +160,10 @@ func (c *DxLinkConn) OnRateReject(fn func(channelID int)) {
 // tras un rechazo por limite de sesiones.
 func (c *DxLinkConn) OnSessionReset(fn func(ctx context.Context) error) {
 	c.onSessionReset = fn
+}
+
+func (c *DxLinkConn) OnTokenRefresh(fn func(ctx context.Context, failedToken string) error) {
+	c.onTokenRefresh = fn
 }
 
 // OnSessionSaturated registra el hook que extiende la ventana compartida de
