@@ -89,17 +89,38 @@ func main() {
 			log.Fatal().Err(err).Msg(msg)
 		}
 
-		if _, err := oauth.RefreshAccessToken(ctx); err != nil {
-			fatalStartup(err, "failed to obtain initial TastyTrade access token")
-		}
-		if err := quoteToken.Refresh(ctx); err != nil {
-			fatalStartup(err, "failed to obtain initial DxLink quote token")
-		}
+		r.Init()
+		address := fmt.Sprintf(":%s", cfg.ServerPort)
+		go func() {
+			if err := e.Start(address); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Fatal().Err(err).Msg("server stopped unexpectedly")
+			}
+		}()
+		go discovery.Run(ctx, discoveryClient)
+		symbolsCache.ReloadAll(ctx)
+		fundamentalsCache.ReloadAll(ctx)
+
+		const (
+			startupRetryInitial = 5 * time.Second
+			startupRetryMax     = 5 * time.Minute
+		)
+
+		_ = retryUntilSuccess(ctx, startupRetryInitial, startupRetryMax, "tastytrade_access_token", func() error {
+			_, err := oauth.RefreshAccessToken(ctx)
+			return err
+		})
+		_ = retryUntilSuccess(ctx, startupRetryInitial, startupRetryMax, "dxlink_quote_token", func() error {
+			return quoteToken.Refresh(ctx)
+		})
 		tastytrade.StartProactiveRefresh(ctx, oauth, quoteToken)
 
-		if err := pool.WarmUp(ctx); err != nil {
-			fatalStartup(err, "failed to warm up candle pool")
-		}
+		_ = retryUntilSuccess(ctx, startupRetryInitial, startupRetryMax, "candle_pool_warmup", func() error {
+			if err := pool.WarmUp(ctx); err != nil {
+				gateway.ResetLiveConnections()
+				return err
+			}
+			return nil
+		})
 		tastytrade.StartLiveDataWatchdog(ctx, pool)
 		StartLiveHealLoop(ctx, pool)
 
@@ -109,7 +130,7 @@ func main() {
 		for i, s := range cfg.TestSymbols {
 			testSymbols[i] = domain.Symbol{Symbol: s, Market: cfg.TestMarket}
 		}
-		if err := symbols.Upsert(ctx, testSymbols); err != nil {
+		if err := symbols.Upsert(ctx, testSymbols); err != nil && ctx.Err() == nil {
 			fatalStartup(err, "failed to track test symbols")
 		}
 
@@ -145,15 +166,6 @@ func main() {
 		StartSessionResetLoop(ctx, cfg, oauth)
 		StartRuntimeStatsLoop(ctx)
 		StartPprofServer()
-
-		r.Init()
-		address := fmt.Sprintf(":%s", cfg.ServerPort)
-		go func() {
-			if err := e.Start(address); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				log.Fatal().Err(err).Msg("server stopped unexpectedly")
-			}
-		}()
-		go discovery.Run(ctx, discoveryClient)
 
 		<-ctx.Done()
 		log.Info().Msg("shutdown signal received, closing down")
